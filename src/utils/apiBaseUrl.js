@@ -69,7 +69,7 @@ function getDevelopmentFallbacks() {
 // Deployed GD backend. Used by production builds when the host (e.g. Vercel)
 // does not provide VITE_API_URL: the frontend host has no /api routes, so a
 // same-origin fallback would 404 and vendors would never see pickup requests.
-const PRODUCTION_API = "https://gd-10-0-backend-1.onrender.com";
+const PRODUCTION_API = "https://gd-10-0-backend-2.onrender.com";
 
 export function getApiBaseUrl() {
   // Environment configuration wins, followed by an explicit runtime override.

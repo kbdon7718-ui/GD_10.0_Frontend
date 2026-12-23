@@ -36,6 +36,16 @@ const getProfileRole = async (userId) => {
   return null;
 };
 
+function friendlyAuthError(error) {
+  const message = String(error?.message || "");
+  if (/invalid login credentials/i.test(message)) {
+    return "Wrong email/phone or password. Please check and try again.";
+  }
+  if (/email not confirmed/i.test(message)) return "Your email is not confirmed yet. Contact your admin.";
+  if (/failed to fetch|network/i.test(message)) return "No internet connection. Please try again.";
+  return message || "Login failed";
+}
+
 /**
  * Login helper per your spec:
  * - Accepts identifier (email or phone) and password
@@ -49,19 +59,17 @@ export async function loginWithIdentifier(identifier, password) {
   const pass = String(password || "");
 
   if (!id || !pass) {
-    return { ok: false, error: "Enter email/phone and password" };
+    return { ok: false, error: "Enter your email address and password" };
   }
 
-  const isEmail = id.includes("@");
+  if (!id.includes("@")) {
+    return { ok: false, error: "Sign in with your email address" };
+  }
 
-  const { data, error } = await supabase.auth.signInWithPassword(
-    isEmail
-      ? { email: id, password: pass }
-      : { phone: id, password: pass }
-  );
+  const { data, error } = await supabase.auth.signInWithPassword({ email: id.toLowerCase(), password: pass });
 
   if (error) {
-    return { ok: false, error: error.message || "Login failed" };
+    return { ok: false, error: friendlyAuthError(error) };
   }
 
   const user = data?.user;

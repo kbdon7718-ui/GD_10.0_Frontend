@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
+import { RoleLayout } from "../RoleLayout";
+import { BusinessSectionBoundary } from "../ui/business-section-boundary";
 import {
   Tabs,
   TabsList,
@@ -35,21 +37,6 @@ import { LabourSection } from "./LabourSection";
 import { MillSection } from "./MillSection";
 import RatesUpdate from "./RatesUpdate";
 
-/* Bottom Nav Button */
-function NavBtn({ active, onClick, icon, label, highlight }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`flex flex-col items-center transition-all ${
-        active ? "text-emerald-600 font-semibold" : "text-gray-500"
-      } ${highlight ? "scale-110" : ""}`}
-    >
-      {icon}
-      <span className="text-xs mt-0.5">{label}</span>
-    </button>
-  );
-}
-
 export function OwnersDashboard() {
   const { user, logout, setRole } = useAuth();
   const { refresh, hasHandler } = usePageRefresh();
@@ -63,71 +50,66 @@ export function OwnersDashboard() {
   const [dailyTab, setDailyTab] = useState("daily");
   const [millTab, setMillTab] = useState("mill");
 
+  const navigationItems = [
+    { value: "labour", label: "Labour", icon: <Users className="h-5 w-5" /> },
+    { value: "maal", label: "Stock", icon: <Package className="h-5 w-5" /> },
+    { value: "dashboard", label: "Dashboard", icon: <LayoutDashboard className="h-6 w-6" /> },
+    { value: "daily", label: "Daily", icon: <BookOpen className="h-5 w-5" /> },
+    { value: "mill", label: "Mills", icon: <Factory className="h-5 w-5" /> },
+  ];
+
+  const headerActions = (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        className="role-switch-button"
+        onClick={() => setRole("manager")}
+        aria-label="Switch to Manager role"
+        title="Switch to Manager role"
+      >
+        <span className="role-switch-button__full">Switch to Manager</span>
+        <span className="role-switch-button__compact" aria-hidden="true">Manager</span>
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        onClick={() => navigate("/ai-bot")}
+        aria-label="AI Scan"
+        title="AI Scan"
+      >
+        <Sparkles />
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        onClick={refresh}
+        disabled={!hasHandler}
+        aria-label="Refresh"
+      >
+        <RefreshCcw />
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        onClick={() => setActiveTab("settings")}
+        aria-label="Settings"
+      >
+        <Settings />
+      </Button>
+    </>
+  );
+
   return (
-    <div className="min-h-[100dvh] bg-gray-50 flex flex-col overflow-x-hidden">
-      {/* ================= HEADER ================= */}
-
-      {/* ========== OWNER DAILY SUMMARY DASHBOARD REMOVED ========== */}
-      <div className="sticky top-0 z-40 bg-white px-4 py-4 flex justify-between items-center shadow-sm">
-          <div>
-            <h1 className="text-xl font-bold tracking-wide text-emerald-600">
-            GT<span className="text-gray-800">C</span>
-          </h1>
-            <p className="text-xs text-gray-600 mt-1 font-medium">Powered By ScrapCo.</p>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <Button
-              size="sm"
-              variant="outline"
-              className="mr-2"
-              onClick={() => setRole("manager")}
-            >
-              Switch to Manager
-            </Button>
-
-            <Button
-              size="icon"
-              variant="ghost"
-              className="text-black hover:bg-white/20"
-              onClick={() => navigate("/ai-bot")}
-              aria-label="AI Scan"
-              title="AI Scan"
-            >
-              <Sparkles />
-            </Button>
-
-            <Button
-              size="icon"
-              variant="ghost"
-              className="text-black hover:bg-white/20"
-              onClick={refresh}
-              disabled={!hasHandler}
-              aria-label="Refresh"
-            >
-              <RefreshCcw />
-            </Button>
-
-            <Button
-              size="icon"
-              variant="ghost"
-              className="text-black hover:bg-white/20"
-              onClick={() => setActiveTab("settings")}
-              aria-label="Settings"
-            >
-              <Settings />
-            </Button>
-          </div>
-      </div>
-
-      {/* ================= CONTENT ================= */}
-      {/*
-        Mobile UX fix:
-        - Remove nested scroll container (was `overflow-y-auto`) to avoid "scroll inside scroll" on phones.
-        - Keep ONLY one vertical scroll (the page/body).
-        - Add safe bottom padding so fixed bottom-nav never overlaps content.
-      */}
-      <div className="flex-1 p-4 app-content-safe-bottom">
+    <RoleLayout
+      role="owner"
+      headerActions={headerActions}
+      navItems={navigationItems}
+      activeNav={activeTab}
+      onNavigate={setActiveTab}
+      contentWidth="full"
+      sectionKey={`owner:${activeTab}`}
+    >
 
         {/* DASHBOARD */}
         {activeTab === "dashboard" && <DashboardOverview />}
@@ -141,13 +123,18 @@ export function OwnersDashboard() {
               className="mb-4"
             >
               <TabsList className="grid grid-cols-2 w-full">
-                <TabsTrigger value="rokadi">Rokadi</TabsTrigger>
+                <TabsTrigger value="rokadi">Cash Book</TabsTrigger>
                 <TabsTrigger value="daily">Daily Book</TabsTrigger>
               </TabsList>
             </Tabs>
 
-            {dailyTab === "daily" && <DailyDataBook />}
-            {dailyTab === "rokadi" && <RokadiUpdate />}
+            <BusinessSectionBoundary
+              resetKey={`owner:daily:${dailyTab}`}
+              sectionName={dailyTab === "daily" ? "Daily Book" : "Cash Book"}
+            >
+              {dailyTab === "daily" && <DailyDataBook />}
+              {dailyTab === "rokadi" && <RokadiUpdate />}
+            </BusinessSectionBoundary>
           </>
         )}
 
@@ -160,15 +147,20 @@ export function OwnersDashboard() {
               className="mb-4"
             >
               <TabsList className="grid grid-cols-3 w-full">
-                <TabsTrigger value="maalin">Maal In</TabsTrigger>
+                <TabsTrigger value="maalin">Stock In</TabsTrigger>
                 <TabsTrigger value="feriwala">Feriwala</TabsTrigger>
                 <TabsTrigger value="kabadiwala">Kabadiwala</TabsTrigger>
               </TabsList>
             </Tabs>
 
-            {maalTab === "maalin" && <MaalIn />}
-            {maalTab === "feriwala" && <FeriwalaSection />}
-            {maalTab === "kabadiwala" && <KabadiwalaSection />}
+            <BusinessSectionBoundary
+              resetKey={`owner:maal:${maalTab}`}
+              sectionName={maalTab === "maalin" ? "Stock In" : maalTab === "feriwala" ? "Feriwala" : "Kabadiwala"}
+            >
+              {maalTab === "maalin" && <MaalIn />}
+              {maalTab === "feriwala" && <FeriwalaSection />}
+              {maalTab === "kabadiwala" && <KabadiwalaSection />}
+            </BusinessSectionBoundary>
           </>
         )}
 
@@ -189,8 +181,13 @@ export function OwnersDashboard() {
               </TabsList>
             </Tabs>
 
-            {millTab === "mill" && <MillSection />}
-            {millTab === "rates" && <RatesUpdate />}
+            <BusinessSectionBoundary
+              resetKey={`owner:mill:${millTab}`}
+              sectionName={millTab === "mill" ? "Party / Mill" : "Rates"}
+            >
+              {millTab === "mill" && <MillSection />}
+              {millTab === "rates" && <RatesUpdate />}
+            </BusinessSectionBoundary>
           </>
         )}
 
@@ -199,7 +196,7 @@ export function OwnersDashboard() {
           <Card>
             <CardContent className="space-y-4 p-4">
               <div>
-                <p className="text-sm text-gray-500">Name</p>
+                <p className="text-sm text-muted-foreground">Name</p>
                 <p className="font-semibold">{user?.name}</p>
               </div>
               <div>
@@ -218,52 +215,7 @@ export function OwnersDashboard() {
             </CardContent>
           </Card>
         )}
-      </div>
-
-      {/* ================= BOTTOM NAV (MOBILE STYLE) ================= */}
-      <div className="app-bottom-nav fixed bottom-0 left-0 right-0 z-40 bg-white border-t shadow-md">
-        <div className="h-full flex items-center justify-around px-2">
-
-          <NavBtn
-            active={activeTab === "labour"}
-            onClick={() => setActiveTab("labour")}
-            icon={<Users className="h-5 w-5" />}
-            label="Labour"
-          />
-
-          <NavBtn
-            active={activeTab === "maal"}
-            onClick={() => setActiveTab("maal")}
-            icon={<Package className="h-5 w-5" />}
-            label="Maal"
-          />
-
-          {/* CENTER DASHBOARD */}
-          <NavBtn
-            active={activeTab === "dashboard"}
-            onClick={() => setActiveTab("dashboard")}
-            icon={<LayoutDashboard className="h-6 w-6" />}
-            label="Dashboard"
-            highlight
-          />
-
-          <NavBtn
-            active={activeTab === "daily"}
-            onClick={() => setActiveTab("daily")}
-            icon={<BookOpen className="h-5 w-5" />}
-            label="Daily"
-          />
-
-          <NavBtn
-            active={activeTab === "mill"}
-            onClick={() => setActiveTab("mill")}
-            icon={<Factory className="h-5 w-5" />}
-            label="Mills"
-          />
-
-        </div>
-      </div>
-    </div>
+    </RoleLayout>
   );
 }
 

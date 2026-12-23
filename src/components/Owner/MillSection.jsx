@@ -2,6 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
+import {
   Card, CardHeader, CardTitle, CardContent
 } from "../ui/card";
 import { Button } from "../ui/button";
@@ -12,14 +16,24 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Calendar, Plus, Download, Pencil, Trash2 } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
-import { toast } from "sonner";
 import { formatDate } from "../../utils/dateFormat";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
-
-const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
+import { LoadingState } from "../ui/loading-state";
+import { ErrorState } from "../ui/error-state";
+import { EmptyState } from "../ui/empty-state";
+import {
+  createMaalOutPayment,
+  createMaalOutSale,
+  deleteMaalOutPayment,
+  deleteMaalOutSale,
+  listMaalOutPayments,
+  listMaalOutSales,
+  openMaalOutInvoice,
+  updateMaalOutPayment,
+  updateMaalOutSale,
+} from "../../api/maalOut";
 
 // Safe confirm wrapper (avoids direct use of global `confirm` in code paths flagged by ESLint)
 const askConfirm = (message) =>
@@ -31,12 +45,8 @@ const askConfirm = (message) =>
   });
 
 export function MillSection() {
-  const API_URL = getApiBaseUrl();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const { setRefreshHandler } = usePageRefresh();
-  const [sales, setSales] = useState([]);
-  const [payments, setPayments] = useState([]);
-  const [salesForOptions, setSalesForOptions] = useState([]);
   // filterDate can be daily "YYYY-MM-DD" or monthly "YYYY-MM"
   //const [filterDate, setFilterDate] = useState(new Date().toISOString().split("T")[0]);
 
@@ -74,10 +84,6 @@ export function MillSection() {
     return Array.from(new Set(vals));
   };
 
-  const firmOptions = getUniqueValues(salesForOptions, "firm_name");
-  const billToOptions = getUniqueValues(salesForOptions, "bill_to");
-  const shipToOptions = getUniqueValues(salesForOptions, "ship_to");
-
   const normalizeRateString = (raw) => {
     const n = Number(raw);
     const safe = Number.isFinite(n) ? n : 0;
@@ -100,124 +106,51 @@ export function MillSection() {
   const [editPaymentForm, setEditPaymentForm] = useState(null); // object or null
 const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7));
 // This correctly gives "YYYY-MM" (e.g., "2025-12")
-  const isMonthString = (s) => /^\d{4}-\d{2}$/.test(s);
+  const isMonthString = (value) => /^\d{4}-\d{2}$/.test(value);
+  const filterParams = isMonthString(filterDate)
+    ? { month: filterDate }
+    : { date: filterDate };
 
-  const buildQueryForFilter = (baseUrl) => {
-    // baseUrl already contains ?company_id=...&godown_id=...
-    if (isMonthString(filterDate)) {
-      return `${baseUrl}&month=${filterDate}`;
-    }
-    return `${baseUrl}&date=${filterDate}`;
-  };
+  const {
+    data: salesResult,
+    loading: salesLoading,
+    error: salesError,
+    refetch: fetchSales,
+  } = useApiResource(() => listMaalOutSales(filterParams), {
+    deps: [filterDate],
+  });
+  const {
+    data: paymentsResult,
+    loading: paymentsLoading,
+    error: paymentsError,
+    refetch: fetchPayments,
+  } = useApiResource(() => listMaalOutPayments(filterParams), {
+    deps: [filterDate],
+  });
+  const {
+    data: salesOptionsResult,
+    refetch: fetchSalesForOptions,
+  } = useApiResource(() => listMaalOutSales());
 
-  const fetchSales = async () => {
-    try {
-      const base = `${API_URL}/api/maalOut/list-sales?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`;
-      const url = buildQueryForFilter(base);
-      const res = await fetch(url);
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Failed to fetch sales");
-      setSales(data.sales || []);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to fetch sales");
-    }
-  };
+  const sales = salesResult?.sales || [];
+  const payments = paymentsResult?.payments || [];
+  const salesForOptions = salesOptionsResult?.sales || [];
+  const firmOptions = getUniqueValues(salesForOptions, "firm_name");
+  const billToOptions = getUniqueValues(salesForOptions, "bill_to");
+  const shipToOptions = getUniqueValues(salesForOptions, "ship_to");
+  const {
+    paginatedItems: paginatedSales,
+    paginationProps: salesPagination,
+  } = usePaginatedItems(sales, { resetKey: filterDate });
+  const {
+    paginatedItems: paginatedPayments,
+    paginationProps: paymentsPagination,
+  } = usePaginatedItems(payments, { resetKey: filterDate });
 
-  const fetchPayments = async () => {
-    try {
-      const base = `${API_URL}/api/maalOut/list-payments?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`;
-      const url = buildQueryForFilter(base);
-      const res = await fetch(url);
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Failed to fetch payments");
-      setPayments(data.payments || []);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to fetch payments");
-    }
-  };
-
-  useEffect(() => {
-    setRefreshHandler(() => {
-      fetchSales();
-      fetchPayments();
-    });
-    return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDate]);
-
-  const fetchSalesForOptions = async () => {
-    try {
-      const url = `${API_URL}/api/maalOut/list-sales?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data.success) setSalesForOptions(data.sales || []);
-    } catch {
-      // non-blocking
-    }
-  };
-
-  useEffect(() => {
-    fetchSales();
-    fetchPayments();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDate]);
-
-  useEffect(() => {
-    if (!API_URL) return;
-    fetchSalesForOptions();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [API_URL]);
-
-  const handleMonthChange = (monthValue) => {
-    // monthValue like "2025-11"
-    if (!monthValue) return;
-    setFilterDate(monthValue);
-  };
-
-  /* =====================
-      ADD SALE
-  ====================== */
-  const handleAddSale = async (e) => {
-    e.preventDefault();
-
-    const normalizedBillRate = normalizeRateString(saleForm.bill_rate);
-    const normalizedOriginalRate = normalizeRateString(saleForm.original_rate);
-    const bill_amount = Number(saleForm.weight || 0) * (Number(normalizedBillRate) || 0);
-    const original_amount = Number(saleForm.weight || 0) * (Number(normalizedOriginalRate) || 0);
-    const gst_amount = (bill_amount * Number(saleForm.gst_percent || 0)) / 100;
-
-    const payload = {
-      firm_name: saleForm.firm_name,
-      bill_to: saleForm.bill_to,
-      ship_to: saleForm.ship_to,
-      date: saleForm.date,
-      weight: Number(saleForm.weight || 0),
-      bill_rate: Number(normalizedBillRate),
-      original_rate: Number(normalizedOriginalRate),
-      gst_percent: Number(saleForm.gst_percent || 0),
-      freight: Number(saleForm.freight || 0),
-      vehicle_no: saleForm.vehicle_no,
-      freight_payment_status: saleForm.freight_payment_status,
-      company_id: COMPANY_ID,
-      godown_id: GODOWN_ID,
-      bill_amount,
-      original_amount,
-      gst_amount,
-    };
-
-    try {
-      const res = await fetch(`${API_URL}/api/maalOut/add-sale`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Failed to add sale");
-      toast.success("Sale added successfully");
-      fetchSales();
-      fetchSalesForOptions();
+  const { mutate: addSale } = useApiMutation(createMaalOutSale, {
+    successMessage: "Sale added successfully",
+    onSuccess: () => {
+      fetchSalesForOptions().catch(() => {});
       setSaleForm({
         firm_name: "",
         bill_to: "",
@@ -231,171 +164,160 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
         vehicle_no: "",
         freight_payment_status: "pending",
       });
-    } catch (err) {
-      console.error(err);
-      toast.error("Error saving sale");
-    }
+    },
+  });
+  const { mutate: editSale } = useApiMutation(updateMaalOutSale, {
+    successMessage: "Sale updated",
+    onSuccess: () => {
+      setEditSaleForm(null);
+      fetchSalesForOptions().catch(() => {});
+    },
+  });
+  const { mutate: removeSale } = useApiMutation(deleteMaalOutSale, {
+    successMessage: "Sale deleted",
+  });
+  const { mutate: addPayment } = useApiMutation(createMaalOutPayment, {
+    successMessage: "Payment recorded",
+    onSuccess: () => {
+      setPaymentForm({
+        firm_name: "",
+        amount: 0,
+        date: new Date().toISOString().split("T")[0],
+      });
+    },
+  });
+  const { mutate: editPayment } = useApiMutation(updateMaalOutPayment, {
+    successMessage: "Payment updated",
+    onSuccess: () => setEditPaymentForm(null),
+  });
+  const { mutate: removePayment } = useApiMutation(deleteMaalOutPayment, {
+    successMessage: "Payment deleted",
+  });
+
+  useEffect(() => {
+    const refreshAll = () => {
+      fetchSales().catch(() => {});
+      fetchPayments().catch(() => {});
+    };
+    setRefreshHandler(refreshAll);
+    return () => setRefreshHandler(null);
+  }, [fetchPayments, fetchSales, filterDate, setRefreshHandler]);
+
+  const handleMonthChange = (monthValue) => {
+    // monthValue like "2025-11"
+    if (!monthValue) return;
+    setFilterDate(monthValue);
+  };
+
+  /* =====================
+      ADD SALE
+  ====================== */
+  const handleAddSale = async (event) => {
+    event.preventDefault();
+
+    const normalizedBillRate = normalizeRateString(saleForm.bill_rate);
+    const normalizedOriginalRate = normalizeRateString(saleForm.original_rate);
+    const billAmount = Number(saleForm.weight || 0) * Number(normalizedBillRate);
+    const originalAmount = Number(saleForm.weight || 0) * Number(normalizedOriginalRate);
+    const gstAmount = (billAmount * Number(saleForm.gst_percent || 0)) / 100;
+
+    await addSale({
+      firm_name: saleForm.firm_name,
+      bill_to: saleForm.bill_to,
+      ship_to: saleForm.ship_to,
+      date: saleForm.date,
+      weight: Number(saleForm.weight || 0),
+      bill_rate: Number(normalizedBillRate),
+      original_rate: Number(normalizedOriginalRate),
+      gst_percent: Number(saleForm.gst_percent || 0),
+      freight: Number(saleForm.freight || 0),
+      vehicle_no: saleForm.vehicle_no,
+      freight_payment_status: saleForm.freight_payment_status,
+      bill_amount: billAmount,
+      original_amount: originalAmount,
+      gst_amount: gstAmount,
+    }).catch(() => {});
   };
 
   /* =====================
       EDIT SALE
      (uses same UI as Add)
   ====================== */
-  const submitEditSale = async (e) => {
-    e.preventDefault();
-    if (!editSaleForm || !editSaleForm.id) return;
+  const submitEditSale = async (event) => {
+    event.preventDefault();
+    if (!editSaleForm?.id) return;
 
     const normalizedBillRate = normalizeRateString(editSaleForm.bill_rate);
     const normalizedOriginalRate = normalizeRateString(editSaleForm.original_rate);
-    const bill_amount = Number(editSaleForm.weight || 0) * (Number(normalizedBillRate) || 0);
-    const original_amount = Number(editSaleForm.weight || 0) * (Number(normalizedOriginalRate) || 0);
-    const gst_amount = (bill_amount * Number(editSaleForm.gst_percent || 0)) / 100;
+    const billAmount = Number(editSaleForm.weight || 0) * Number(normalizedBillRate);
+    const originalAmount = Number(editSaleForm.weight || 0) * Number(normalizedOriginalRate);
+    const gstAmount = (billAmount * Number(editSaleForm.gst_percent || 0)) / 100;
 
-    const payload = {
+    await editSale(editSaleForm.id, {
       firm_name: editSaleForm.firm_name,
       bill_to: editSaleForm.bill_to,
       ship_to: editSaleForm.ship_to,
       date: editSaleForm.date,
       weight: editSaleForm.weight,
       bill_rate: Number(normalizedBillRate),
-      bill_amount,
+      bill_amount: billAmount,
       original_rate: Number(normalizedOriginalRate),
-      original_amount,
+      original_amount: originalAmount,
       gst_percent: editSaleForm.gst_percent,
-      gst_amount,
+      gst_amount: gstAmount,
       freight: editSaleForm.freight,
       freight_payment_status: editSaleForm.freight_payment_status,
       vehicle_no: editSaleForm.vehicle_no,
-    };
-
-    try {
-      const res = await fetch(`${API_URL}/api/maalOut/update-sale/${editSaleForm.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Update failed");
-      toast.success("Sale updated");
-      setEditSaleForm(null);
-      fetchSales();
-      fetchSalesForOptions();
-    } catch (err) {
-      console.error(err);
-      toast.error("Error updating sale");
-    }
+    }).catch(() => {});
   };
 
   /* =====================
       DELETE SALE (with confirm)
   ====================== */
   const handleDeleteSale = async (id) => {
-    const ok = await askConfirm("Delete this sale?");
-    if (!ok) return;
-
-    try {
-      const res = await fetch(`${API_URL}/api/maalOut/delete-sale/${id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Delete failed");
-      toast.success("Sale deleted");
-      fetchSales();
-    } catch (err) {
-      console.error(err);
-      toast.error("Error deleting sale");
-    }
+    if (!(await askConfirm("Delete this sale?"))) return;
+    await removeSale(id).catch(() => {});
   };
 
   /* =====================
       ADD PAYMENT
   ====================== */
-  const handleAddPayment = async (e) => {
-    e.preventDefault();
-
-    const payload = {
-      ...paymentForm,
-      company_id: COMPANY_ID,
-      godown_id: GODOWN_ID,
-    };
-
-    try {
-      const res = await fetch(`${API_URL}/api/maalOut/add-payment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Failed to add payment");
-      toast.success("Payment recorded");
-      fetchPayments();
-      setPaymentForm({
-        firm_name: "",
-        amount: 0,
-        date: new Date().toISOString().split("T")[0],
-      });
-    } catch (err) {
-      console.error(err);
-      toast.error("Error saving payment");
-    }
+  const handleAddPayment = async (event) => {
+    event.preventDefault();
+    await addPayment(paymentForm).catch(() => {});
   };
 
   /* =====================
       EDIT PAYMENT
   ====================== */
-  const submitEditPayment = async (e) => {
-    e.preventDefault();
-    if (!editPaymentForm || !editPaymentForm.id) return;
+  const submitEditPayment = async (event) => {
+    event.preventDefault();
+    if (!editPaymentForm?.id) return;
 
-    const payload = {
+    await editPayment(editPaymentForm.id, {
       firm_name: editPaymentForm.firm_name,
       amount: editPaymentForm.amount,
       date: editPaymentForm.date,
       maal_out_id: editPaymentForm.maal_out_id ?? null,
       mode: editPaymentForm.mode ?? null,
       note: editPaymentForm.note ?? null,
-    };
-
-    try {
-      const res = await fetch(`${API_URL}/api/maalOut/update-payment/${editPaymentForm.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Failed to update payment");
-      toast.success("Payment updated");
-      setEditPaymentForm(null);
-      fetchPayments();
-    } catch (err) {
-      console.error(err);
-      toast.error("Error updating payment");
-    }
+    }).catch(() => {});
   };
 
   /* =====================
       DELETE PAYMENT (with confirm)
   ====================== */
   const handleDeletePayment = async (id) => {
-    const ok = await askConfirm("Delete this payment?");
-    if (!ok) return;
-
-    try {
-      const res = await fetch(`${API_URL}/api/maalOut/delete-payment/${id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!data.success) return toast.error(data.error || "Delete failed");
-      toast.success("Payment deleted");
-      fetchPayments();
-    } catch (err) {
-      console.error(err);
-      toast.error("Error deleting payment");
-    }
+    if (!(await askConfirm("Delete this payment?"))) return;
+    await removePayment(id).catch(() => {});
   };
 
   /* =====================
       DOWNLOAD INVOICE
   ====================== */
-  const handleDownloadInvoice = (saleId) => {
-    // open backend invoice route — backend must serve /api/maalOut/invoice/:id (PDF)
-    window.open(`${API_URL}/api/maalOut/invoice/${saleId}`, "_blank");
+  const handleDownloadInvoice = (sale) => {
+    // Build a printable invoice from sale data already loaded with bearer auth.
+    openMaalOutInvoice(sale);
   };
 
   /* =====================
@@ -487,13 +409,13 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
       {/* SALES TABLE + Add/Edit/Delete/Download */}
       <Card>
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6">
-          <CardTitle className="text-base sm:text-lg">Maal Out (Sales)</CardTitle>
+          <CardTitle className="text-base sm:text-lg">Stock Out (Sales)</CardTitle>
 
           <div className="flex items-center gap-2">
             {/* Add Sale */}
             <Dialog>
               <DialogTrigger asChild>
-                <Button size="sm" className="bg-green-600 hover:bg-green-700">
+                <Button size="sm">
                   <Plus className="w-4 h-4 sm:mr-2" />
                   <span className="hidden sm:inline">Add Sale</span>
                 </Button>
@@ -641,8 +563,15 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
         </CardHeader>
 
         <CardContent>
-          {sales.length === 0 ? (
-            <p className="text-center py-6 text-gray-500">No sales found</p>
+          {salesLoading ? (
+            <LoadingState label="Loading sales" />
+          ) : salesError ? (
+            <ErrorState error={salesError} onRetry={fetchSales} retrying={salesLoading} />
+          ) : sales.length === 0 ? (
+            <EmptyState
+              title="No sales found"
+              message="No sales were found for the selected month."
+            />
           ) : isDesktop ? (
             <div className="overflow-x-auto">
               <Table>
@@ -668,7 +597,7 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
                 </TableHeader>
 
                 <TableBody>
-                  {sales.map((s) => (
+                  {paginatedSales.map((s) => (
                     <TableRow key={s.id}>
                       <TableCell>{s.firm_name}</TableCell>
                       <TableCell>{s.bill_to}</TableCell>
@@ -975,7 +904,7 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => handleDownloadInvoice(s.id)}
+                            onClick={() => handleDownloadInvoice(s)}
                           >
                             <Download className="h-4 w-4 text-blue-600" />
                           </Button>
@@ -995,7 +924,7 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
             </div>
           ) : (
             <div className="space-y-3">
-              {sales.map((s) => (
+              {paginatedSales.map((s) => (
                 <Card key={s.id} className="border">
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between gap-3">
@@ -1263,7 +1192,7 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
                         </DialogContent>
                       </Dialog>
 
-                      <Button size="sm" variant="outline" onClick={() => handleDownloadInvoice(s.id)}>
+                      <Button size="sm" variant="outline" onClick={() => handleDownloadInvoice(s)}>
                         <Download className="w-4 h-4 mr-2" /> Invoice
                       </Button>
                       <Button size="sm" variant="destructive" onClick={() => handleDeleteSale(s.id)}>
@@ -1275,6 +1204,9 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
               ))}
             </div>
           )}
+          {!salesLoading && !salesError && sales.length > 0 ? (
+            <CollectionPagination {...salesPagination} label="Mill sales" />
+          ) : null}
         </CardContent>
       </Card>
 
@@ -1287,7 +1219,7 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
             {/* Add Payment */}
             <Dialog>
               <DialogTrigger asChild>
-                <Button className="bg-emerald-600 hover:bg-emerald-700">
+                <Button>
                   <Plus className="w-4 h-4 mr-2" /> Add Payment
                 </Button>
               </DialogTrigger>
@@ -1305,8 +1237,19 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
         </CardHeader>
 
         <CardContent>
-          {payments.length === 0 ? (
-            <p className="text-center py-6 text-gray-500">No payments found</p>
+          {paymentsLoading ? (
+            <LoadingState label="Loading payments" />
+          ) : paymentsError ? (
+            <ErrorState
+              error={paymentsError}
+              onRetry={fetchPayments}
+              retrying={paymentsLoading}
+            />
+          ) : payments.length === 0 ? (
+            <EmptyState
+              title="No payments found"
+              message="No payments were found for the selected month."
+            />
           ) : isDesktop ? (
             <div className="overflow-x-auto">
               <Table>
@@ -1320,7 +1263,7 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
                 </TableHeader>
 
                 <TableBody>
-                  {payments.map((p) => (
+                  {paginatedPayments.map((p) => (
                     <TableRow key={p.id}>
                       <TableCell>{p.firm_name}</TableCell>
                       <TableCell className="text-green-600 font-semibold">
@@ -1463,7 +1406,7 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
             </div>
           ) : (
             <div className="space-y-3">
-              {payments.map((p) => (
+              {paginatedPayments.map((p) => (
                 <Card key={p.id} className="border">
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between gap-3">
@@ -1545,6 +1488,9 @@ const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 7
               ))}
             </div>
           )}
+          {!paymentsLoading && !paymentsError && payments.length > 0 ? (
+            <CollectionPagination {...paymentsPagination} label="Mill payments" />
+          ) : null}
         </CardContent>
       </Card>
     </div>

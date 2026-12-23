@@ -4177,88 +4177,179 @@
   }
 }
 
+/* -----------------------------------------------------------------------------
+ * GD Design Tokens (Task 9.1) — kept in sync with src/styles/globals.css, the
+ * documented single source of truth. This is the compiled runtime stylesheet,
+ * so the token values are mirrored here to take effect. Only the :root / .dark
+ * token blocks are maintained by hand; the rest of this file is generated.
+ * -------------------------------------------------------------------------- */
 :root {
   --font-size: 16px;
-  --background: #fff;
-  --foreground: oklch(.145 0 0);
+  --font-weight-medium: 500;
+  --font-weight-normal: 400;
+  --radius: .625rem;
+
+  /* Surfaces & text */
+  --background: #ffffff;
+  --foreground: #0f172a;
   --card: #ffffff;
-  --card-foreground: oklch(.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(.145 0 0);
-  --primary: #4ade80;
-  --primary-foreground: #fff;
-  --secondary: #add8e6;
-  --secondary-foreground: #1e293b;
-  --muted: #f0fdf4;
-  --muted-foreground: #64748b;
-  --accent: #dbeafe;
-  --accent-foreground: #1e293b;
-  --destructive: #ef4444;
-  --destructive-foreground: #fff;
-  --border: #0000001a;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+
+  /* Secondary (sky-blue) */
+  --secondary: #e0f2fe;
+  --secondary-foreground: #0c4a6e;
+
+  /* Primary (brand green) */
+  --primary: #047857;
+  --primary-foreground: #ffffff;
+
+  /* Borders, inputs, switches */
+  --border: rgba(15, 23, 42, 0.1);
   --input: transparent;
   --input-background: #f8fafc;
   --switch-background: #cbd5e1;
-  --font-weight-medium: 500;
-  --font-weight-normal: 400;
-  --ring: #4ade80;
-  --chart-1: #4ade80;
-  --chart-2: #add8e6;
-  --chart-3: #60a5fa;
-  --chart-4: #34d399;
-  --chart-5: #93c5fd;
-  --radius: .625rem;
-  --sidebar: #f0fdf4;
-  --sidebar-foreground: oklch(.145 0 0);
-  --sidebar-primary: #4ade80;
-  --sidebar-primary-foreground: #fff;
-  --sidebar-accent: #dbeafe;
-  --sidebar-accent-foreground: #1e293b;
+
+  /* Focus ring */
+  --ring: #047857;
+
+  /* Destructive / negative */
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+
+  /* Semantic status */
+  --success: #047857;
+  --success-foreground: #ffffff;
+  --success-surface: #ecfdf5;
+  --success-surface-foreground: #065f46;
+  --danger: #b91c1c;
+  --danger-foreground: #ffffff;
+  --danger-surface: #fef2f2;
+  --danger-surface-foreground: #b91c1c;
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --warning-surface: #fffbeb;
+  --warning-surface-foreground: #92400e;
+  --info: #0369a1;
+  --info-foreground: #ffffff;
+  --info-surface: #f0f9ff;
+  --info-surface-foreground: #075985;
+
+  /* Charts */
+  --chart-1: #047857;
+  --chart-2: #0369a1;
+  --chart-3: #b45309;
+  --chart-4: #7c3aed;
+  --chart-5: #be185d;
+
+  /* Sidebar */
+  --sidebar: #f8fafc;
+  --sidebar-foreground: #0f172a;
+  --sidebar-primary: #047857;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f1f5f9;
+  --sidebar-accent-foreground: #0f172a;
   --sidebar-border: #e2e8f0;
-  --sidebar-ring: #4ade80;
+  --sidebar-ring: #047857;
+
+  /* Legacy ScrapCo aliases mapped onto consolidated tokens */
+  --scrapco-brand: var(--primary);
+  --scrapco-brand-700: var(--success-surface-foreground);
+  --scrapco-warn: var(--warning);
+  --scrapco-danger: var(--destructive);
   --scrapco-green: #98ff98;
-  --scrapco-green-dark: #4ade80;
+  --scrapco-green-dark: var(--primary);
   --scrapco-green-light: #dcfce7;
   --scrapco-skyblue: #add8e6;
-  --scrapco-skyblue-dark: #60a5fa;
+  --scrapco-skyblue-dark: var(--info);
   --scrapco-skyblue-light: #dbeafe;
 }
 
 .dark {
-  --background: oklch(.145 0 0);
-  --foreground: oklch(.985 0 0);
-  --card: oklch(.145 0 0);
-  --card-foreground: oklch(.985 0 0);
-  --popover: oklch(.145 0 0);
-  --popover-foreground: oklch(.985 0 0);
-  --primary: #4ade80;
-  --primary-foreground: #fff;
-  --secondary: oklch(.269 0 0);
-  --secondary-foreground: oklch(.985 0 0);
-  --muted: oklch(.269 0 0);
-  --muted-foreground: oklch(.708 0 0);
-  --accent: oklch(.269 0 0);
-  --accent-foreground: oklch(.985 0 0);
-  --destructive: oklch(.396 .141 25.723);
-  --destructive-foreground: oklch(.637 .237 25.331);
-  --border: oklch(.269 0 0);
-  --input: oklch(.269 0 0);
-  --ring: oklch(.439 0 0);
-  --font-weight-medium: 500;
-  --font-weight-normal: 400;
-  --chart-1: #4ade80;
-  --chart-2: #add8e6;
-  --chart-3: #60a5fa;
-  --chart-4: #34d399;
-  --chart-5: #93c5fd;
-  --sidebar: oklch(.205 0 0);
-  --sidebar-foreground: oklch(.985 0 0);
-  --sidebar-primary: #4ade80;
-  --sidebar-primary-foreground: oklch(.985 0 0);
-  --sidebar-accent: oklch(.269 0 0);
-  --sidebar-accent-foreground: oklch(.985 0 0);
-  --sidebar-border: oklch(.269 0 0);
-  --sidebar-ring: oklch(.439 0 0);
+  /* Surfaces & text */
+  --background: #0b1220;
+  --foreground: #f8fafc;
+  --card: #111827;
+  --card-foreground: #f8fafc;
+  --popover: #111827;
+  --popover-foreground: #f8fafc;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #f8fafc;
+
+  /* Secondary */
+  --secondary: #1e293b;
+  --secondary-foreground: #f8fafc;
+
+  /* Primary */
+  --primary: #34d399;
+  --primary-foreground: #052e16;
+
+  /* Borders, inputs, switches */
+  --border: rgba(148, 163, 184, 0.2);
+  --input: #1e293b;
+  --input-background: #1e293b;
+  --switch-background: #475569;
+
+  /* Focus ring */
+  --ring: #34d399;
+
+  /* Destructive / negative */
+  --destructive: #f87171;
+  --destructive-foreground: #450a0a;
+
+  /* Semantic status */
+  --success: #34d399;
+  --success-foreground: #052e16;
+  --success-surface: #064e3b;
+  --success-surface-foreground: #a7f3d0;
+  --danger: #f87171;
+  --danger-foreground: #450a0a;
+  --danger-surface: #7f1d1d;
+  --danger-surface-foreground: #fecaca;
+  --warning: #fbbf24;
+  --warning-foreground: #451a03;
+  --warning-surface: #78350f;
+  --warning-surface-foreground: #fde68a;
+  --info: #38bdf8;
+  --info-foreground: #082f49;
+  --info-surface: #075985;
+  --info-surface-foreground: #bae6fd;
+
+  /* Charts */
+  --chart-1: #34d399;
+  --chart-2: #38bdf8;
+  --chart-3: #fbbf24;
+  --chart-4: #a78bfa;
+  --chart-5: #f472b6;
+
+  /* Sidebar */
+  --sidebar: #111827;
+  --sidebar-foreground: #f8fafc;
+  --sidebar-primary: #34d399;
+  --sidebar-primary-foreground: #052e16;
+  --sidebar-accent: #1e293b;
+  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-border: rgba(148, 163, 184, 0.2);
+  --sidebar-ring: #34d399;
+
+  /* Legacy ScrapCo aliases (dark) */
+  --scrapco-brand: var(--primary);
+  --scrapco-brand-700: var(--success-surface-foreground);
+  --scrapco-warn: var(--warning);
+  --scrapco-danger: var(--destructive);
+  --scrapco-green: #98ff98;
+  --scrapco-green-dark: var(--primary);
+  --scrapco-green-light: #064e3b;
+  --scrapco-skyblue: #7dd3fc;
+  --scrapco-skyblue-dark: var(--info);
+  --scrapco-skyblue-light: #075985;
 }
 
 html {
@@ -4753,5 +4844,713 @@ body {
   .history-modal-content {
     height: min(var(--history-modal-h, 520px), 70vh);
     max-height: 90vh;
+  }
+}
+
+/* Shared role shell. Semantic token CSS is included directly because this file
+ * is the precompiled Tailwind artifact loaded by the application. */
+.role-layout {
+  min-height: 100dvh;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+.role-layout__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 1rem;
+}
+.role-layout__content--bottom-nav {
+  padding-bottom: calc(1rem + var(--app-bottom-nav-h) + env(safe-area-inset-bottom));
+}
+.role-layout__container {
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+}
+.role-layout__container--wide,
+.role-layout__navigation-inner { max-width: 64rem; }
+.role-layout__navigation {
+  width: 100%;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+.role-layout__navigation-inner {
+  min-height: var(--app-bottom-nav-h);
+  margin-inline: auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+}
+.role-layout__navigation-button {
+  min-width: 0;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0.625rem 0.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.role-layout__navigation-button[data-active="true"] {
+  background: var(--accent);
+  color: var(--primary);
+  font-weight: 600;
+}
+.role-layout__navigation-icon {
+  position: relative;
+  display: block;
+}
+.role-layout__navigation--bottom {
+  position: fixed;
+  z-index: 40;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  box-shadow: 0 -2px 8px rgb(15 23 42 / 0.08);
+}
+.role-layout__table-scroll,
+.role-layout [data-slot="table-container"],
+.role-layout .overflow-x-auto {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@supports not (height: 1dvh) {
+  .role-layout { min-height: 100vh; }
+}
+
+/* Task 9.4 runtime semantics (mirrors styles/globals.css because this
+ * precompiled artifact is the stylesheet loaded by main.jsx). */
+.text-success { color: var(--success) !important; }
+.text-danger { color: var(--danger) !important; }
+.text-warning { color: var(--warning) !important; }
+.text-info { color: var(--info) !important; }
+.bg-success-surface { background-color: var(--success-surface) !important; color: var(--success-surface-foreground) !important; }
+.bg-danger-surface { background-color: var(--danger-surface) !important; color: var(--danger-surface-foreground) !important; }
+.bg-warning-surface { background-color: var(--warning-surface) !important; color: var(--warning-surface-foreground) !important; }
+.bg-info-surface { background-color: var(--info-surface) !important; color: var(--info-surface-foreground) !important; }
+/* Portal content is mounted under <body>, so include shared overlay hooks in
+ * the semantic compatibility scope as well as in-page shells. */
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.text-gray-400, .text-gray-500, .text-gray-600, .text-slate-500, .text-slate-600) { color: var(--muted-foreground) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.text-gray-700, .text-gray-800, .text-gray-900, .text-slate-700, .text-slate-800, .text-slate-900, .text-black, .dark\:text-white) { color: var(--foreground) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.bg-white, .dark\:bg-gray-800) { background-color: var(--card) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.bg-gray-50, .bg-gray-100, .dark\:bg-gray-700, .dark\:bg-gray-900) { background-color: var(--muted) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.border-gray-100, .border-gray-200, .border-gray-300, .dark\:border-gray-700, .dark\:border-gray-800) { border-color: var(--border) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.text-green-600, .text-green-700, .text-emerald-500, .text-emerald-600, .text-emerald-700) { color: var(--success) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.bg-green-50, .bg-green-100, .bg-emerald-50, .bg-emerald-100) { background-color: var(--success-surface) !important; color: var(--success-surface-foreground) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.border-green-200, .border-emerald-200) { border-color: var(--success) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.text-red-500, .text-red-600, .text-red-700, .text-red-800) { color: var(--danger) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.bg-red-50, .bg-red-100) { background-color: var(--danger-surface) !important; color: var(--danger-surface-foreground) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.border-red-200) { border-color: var(--danger) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.text-yellow-600, .text-amber-600, .text-amber-700) { color: var(--warning) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.bg-yellow-50, .bg-yellow-100, .bg-amber-50, .bg-amber-100) { background-color: var(--warning-surface) !important; color: var(--warning-surface-foreground) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.text-blue-600, .text-blue-700, .text-sky-600, .text-sky-700) { color: var(--info) !important; }
+:where(.role-layout, .app-auth-shell, .app-overlay-surface, .app-overlay-content) :where(.bg-blue-50, .bg-blue-100, .bg-sky-50, .bg-sky-100) { background-color: var(--info-surface) !important; color: var(--info-surface-foreground) !important; }
+.role-layout__content { padding: clamp(0.75rem, 1.5vw, 2rem); }
+.role-layout__container--wide { max-width: 80rem; }
+.role-layout__container--full { max-width: 120rem; }
+.role-layout :where(section, article, form, [data-slot="card"], [data-slot="dialog-content"]) { min-width: 0; max-width: 100%; }
+.role-layout :where(input, select, textarea, button) { max-width: 100%; }
+.role-layout table { width: 100%; }
+.role-layout__table-scroll > table { min-width: max-content; }
+@media (max-width: 479px) {
+  .role-layout__navigation-button { padding-inline: 0.25rem; font-size: 0.6875rem; }
+  .role-layout [data-slot="card-header"], .role-layout [data-slot="card-content"] { padding-inline: 0.75rem; }
+}
+
+/* Mobile adaptivity repair. This is the authoritative runtime stylesheet
+ * imported by src/main.jsx; use semantic component hooks instead of relying
+ * on utility names that may be absent from this precompiled artifact. */
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+body {
+  overflow-x: clip;
+}
+
+.app-auth-shell {
+  min-height: 100dvh;
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.app-welcome-admin {
+  position: absolute;
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+}
+
+.app-header {
+  width: 100%;
+  min-width: 0;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) 0.75rem max(0.75rem, env(safe-area-inset-left));
+}
+
+.app-header__inner {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.app-header__brand {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.app-header__actions {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.app-header__actions > * {
+  flex: 0 0 auto;
+}
+
+.role-switch-button__compact {
+  display: none;
+}
+
+.role-layout__navigation-inner {
+  width: 100%;
+  min-width: 0;
+}
+
+.role-layout__navigation-button {
+  min-height: 3.5rem;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+.role-layout__navigation-label {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.role-layout :where([data-slot="card-content"], [data-slot="card-header"], [data-slot="tabs-content"]),
+.role-layout :where(.space-y-3, .space-y-4, .space-y-6),
+.vendor-pickup-map,
+.vendor-pickup-map > * {
+  min-width: 0;
+}
+
+.mobile-safe-text,
+.role-layout :where(p, dd),
+.role-layout [data-slot="card-content"] > div,
+.pickup-offer-dialog__value {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.role-layout__table-scroll {
+  border-radius: 0.5rem;
+  overscroll-behavior-inline: contain;
+  scrollbar-gutter: stable;
+}
+
+.role-layout__table-scroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+[data-slot="tabs-list"] {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 2.75rem;
+}
+
+[data-slot="tabs-trigger"] {
+  min-width: 0;
+  min-height: 2.75rem;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.manager-subtabs {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.manager-subtabs > button {
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.15;
+}
+
+.manager-scrap-row {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.manager-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.labour-summary-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.collection-pagination {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.collection-pagination__status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.collection-pagination__actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pickup-map-canvas {
+  height: clamp(18rem, 52dvh, 32.5rem);
+  max-height: calc(100dvh - 10rem);
+  min-height: 18rem;
+  overflow: hidden;
+}
+
+.pickup-status-banner {
+  position: fixed;
+  z-index: 50;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: 50%;
+  width: min(92vw, 28rem);
+  max-width: calc(100vw - 1.5rem);
+  transform: translateX(-50%);
+}
+
+.vendor-pickup-map .truncate {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.app-dialog-content {
+  width: min(100%, 32rem);
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100dvh - max(0.5rem, env(safe-area-inset-top)));
+}
+
+.app-dialog-scroll {
+  min-width: 0;
+  overscroll-behavior-y: contain;
+}
+
+.app-dialog-content [data-slot="dialog-footer"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: 0 0 auto;
+  padding-top: 0.5rem;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--background);
+}
+
+.pickup-offer-dialog .app-dialog-scroll {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pickup-offer-dialog__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.pickup-offer-dialog__actions {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  background: var(--background);
+}
+
+.dashboard-metric-card,
+.dashboard-chart,
+.recharts-responsive-container,
+.recharts-wrapper,
+.recharts-surface {
+  min-width: 0 !important;
+  max-width: 100%;
+}
+
+@supports selector(:has(*)) {
+  .role-layout :where(.h-64, .h-72):has(> .recharts-responsive-container) {
+    height: clamp(14rem, 42dvh, 18rem);
+    min-height: 14rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .app-dialog-content {
+    max-width: 100%;
+    max-height: calc(100dvh - max(0.25rem, env(safe-area-inset-top)));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .app-dialog-content > .app-dialog-scroll {
+    max-height: calc(100dvh - max(0.25rem, env(safe-area-inset-top)));
+  }
+
+  .app-dialog-content [data-slot="dialog-footer"] > button,
+  .pickup-offer-dialog__actions button {
+    min-height: 2.75rem;
+  }
+
+  .history-modal-content {
+    width: calc(100vw - 1rem);
+    height: min(var(--history-modal-h, 520px), calc(100dvh - 1rem));
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .role-layout :where(button, [role="button"]),
+  .app-auth-shell :where(button, [role="button"]),
+  .app-dialog-content :where(button, [role="button"]) {
+    min-width: 2.75rem;
+  }
+
+  .role-layout :where(button, [role="button"], input, select, textarea),
+  .app-auth-shell :where(button, [role="button"], input, select),
+  .app-dialog-content :where(button, [role="button"], input, select) {
+    min-height: 2.75rem;
+  }
+
+  .role-layout form :where(.grid-cols-2, .grid-cols-3, .grid-cols-4, .grid-cols-5) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manager-scrap-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manager-form-actions > button {
+    flex: 1 1 10rem;
+  }
+
+  .admin-users-region {
+    overflow: visible;
+    border: 0;
+    scrollbar-gutter: auto;
+  }
+
+  .admin-users-table,
+  .admin-users-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .admin-users-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .admin-users-table tr {
+    display: block;
+    width: 100%;
+    margin-bottom: 0.75rem;
+    padding: 0.75rem;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--card);
+  }
+
+  .admin-users-table td {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(4.25rem, 0.35fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.5rem;
+    padding: 0.5rem 0 !important;
+    border: 0;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-users-table td::before {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .admin-users-table td:nth-child(1)::before { content: "Role"; }
+  .admin-users-table td:nth-child(2)::before { content: "Email"; }
+  .admin-users-table td:nth-child(3)::before { content: "Phone"; }
+  .admin-users-table td:nth-child(4)::before { content: "Godown"; }
+  .admin-users-table td:nth-child(5)::before { content: "Vendor"; }
+  .admin-users-table td:nth-child(6)::before { content: "Actions"; }
+
+  .admin-users-table td[colspan] {
+    display: block;
+  }
+
+  .admin-users-table td[colspan]::before {
+    content: none;
+  }
+
+  .admin-users-table td > :where(input, button, [role="combobox"]),
+  .admin-users-table td > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .admin-users-table td:last-child > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    white-space: normal;
+  }
+
+  .vendor-ledger-table,
+  .vendor-ledger-table tbody,
+  .vendor-rates-table,
+  .vendor-rates-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .vendor-ledger-table thead,
+  .vendor-rates-table thead {
+    display: none;
+  }
+
+  .vendor-ledger-table tr,
+  .vendor-rates-table tr {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    gap: 0.375rem;
+    margin-bottom: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--card);
+  }
+
+  .vendor-ledger-table td,
+  .vendor-rates-table td {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(4.5rem, 0.35fr) minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0.125rem 0 !important;
+    border: 0;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  .vendor-ledger-table td::before,
+  .vendor-rates-table td::before {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .vendor-ledger-table td:nth-child(1)::before { content: "Date"; }
+  .vendor-ledger-table td:nth-child(2)::before { content: "Type"; }
+  .vendor-ledger-table td:nth-child(3)::before { content: "Description"; }
+  .vendor-ledger-table td:nth-child(4)::before { content: "Amount"; }
+  .vendor-ledger-table td:nth-child(5)::before { content: "Balance"; }
+  .vendor-rates-table td:nth-child(1)::before { content: "Material"; }
+  .vendor-rates-table td:nth-child(2)::before { content: "Rate"; }
+
+  .vendor-ledger-table td[colspan],
+  .vendor-rates-table td[colspan] {
+    display: block;
+  }
+
+  .vendor-ledger-table td[colspan]::before,
+  .vendor-rates-table td[colspan]::before {
+    content: none;
+  }
+
+  .maal-detail-head {
+    display: none;
+  }
+
+  .maal-detail-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .maal-detail-material {
+    grid-column: 1 / -1;
+    font-weight: 600;
+  }
+
+  .maal-detail-value::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 400;
+  }
+
+  .collection-pagination {
+    align-items: stretch;
+  }
+
+  .collection-pagination__status,
+  .collection-pagination__actions {
+    width: 100%;
+  }
+
+  .collection-pagination__actions > button {
+    min-height: 2.75rem;
+    flex: 1 1 0;
+  }
+}
+
+@media (max-width: 479px) {
+  .app-header__tagline {
+    display: none;
+  }
+
+  .role-switch-button__full {
+    display: none;
+  }
+
+  .role-switch-button__compact {
+    display: inline;
+  }
+
+  .role-switch-button {
+    min-width: 0;
+    padding-inline: 0.625rem;
+  }
+
+  .role-layout__content {
+    padding: 0.625rem;
+  }
+
+  .role-layout__navigation-button {
+    padding: 0.5rem 0.125rem;
+  }
+
+  .role-layout__navigation-label {
+    font-size: 0.625rem;
+    line-height: 0.75rem;
+  }
+
+  [data-slot="tabs-trigger"],
+  .manager-subtabs > button {
+    padding-inline: 0.375rem;
+    font-size: 0.75rem;
+  }
+
+  .manager-subtabs svg {
+    display: none;
+  }
+
+  .dashboard-metric-card [data-slot="card-content"] > .grid-cols-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-metric-card [data-slot="card-content"] .truncate {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+
+  .pickup-list-card button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 359px) {
+  .app-header__inner {
+    align-items: flex-start;
+  }
+
+  .app-header__brand h1 {
+    font-size: 1rem;
+  }
+
+  .labour-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manager-subtabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .maal-detail-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .maal-detail-value {
+    text-align: left;
+  }
+
+  .admin-users-table td {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@supports not (height: 1dvh) {
+  .app-auth-shell { min-height: 100vh; }
+  .pickup-map-canvas {
+    height: clamp(18rem, 52vh, 32.5rem);
+    max-height: calc(100vh - 10rem);
   }
 }

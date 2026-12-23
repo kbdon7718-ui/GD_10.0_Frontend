@@ -1,6 +1,7 @@
 // Default backend API base.
-// Prefer the deployed backend rather than falling back to localhost.
-const LOCALHOST_API = "https://gd-10-0-backend-1.onrender.com";
+// Resolution precedence: VITE_API_URL -> stored -> safe localhost default.
+// No hard-coded production URL: production must supply VITE_API_URL via configuration.
+const DEFAULT_LOCAL_API = "http://localhost:3000";
 const STORAGE_KEY_API_BASE = "scrapco_api_base_url";
 
 export function getStoredApiBaseUrl() {
@@ -22,9 +23,18 @@ export function setStoredApiBaseUrl(baseUrl) {
     // ignore storage failures
   }
 }
+
 export function normalizeBaseUrl(baseUrl) {
   if (!baseUrl) return "";
   return String(baseUrl).trim().replace(/\/+$/, "");
+}
+
+function getEnvApiBaseUrl() {
+  try {
+    return normalizeBaseUrl(import.meta.env.VITE_API_URL ?? "");
+  } catch (_e) {
+    return "";
+  }
 }
 
 export function getLocalCandidateBaseUrl() {
@@ -36,58 +46,44 @@ export function getLocalCandidateBaseUrl() {
   if (!isLoopback) return "";
   if (proto === "https:") return "";
 
-  return `http://${host}:5000`;
+  return `http://${host}:3000`;
+}
+
+function isProductionEnvironment() {
+  try {
+    return import.meta.env.PROD === true || import.meta.env.MODE === "production";
+  } catch (_e) {
+    return false;
+  }
+}
+
+function getDevelopmentFallbacks() {
+  if (isProductionEnvironment()) return [];
+
+  return [
+    normalizeBaseUrl(getLocalCandidateBaseUrl()),
+    normalizeBaseUrl(DEFAULT_LOCAL_API),
+  ].filter(Boolean);
 }
 
 export function getApiBaseUrl() {
-  const stored = getStoredApiBaseUrl();
-  if (stored) return stored;
+  // Environment configuration wins, followed by an explicit runtime override.
+  const configured = [getEnvApiBaseUrl(), getStoredApiBaseUrl()].find(Boolean);
+  if (configured) return configured;
 
-  const env = normalizeBaseUrl(
-    (
-      import.meta.env.VITE_API_URL ||
-      import.meta.env.REACT_APP_API_URL ||
-      import.meta.env.REACT_APP_API_BASE_URL
-    ) ?? ""
-  );
-  if (env) return env;
-
-  // If a default base URL is configured, prefer it even on localhost.
-  const configuredDefault = normalizeBaseUrl(LOCALHOST_API);
-  if (configuredDefault) return configuredDefault;
-
-  // For local dev without env vars
-  const localCandidate = normalizeBaseUrl(getLocalCandidateBaseUrl());
-  if (localCandidate) return localCandidate;
-
-  // For production hosting, prefer same-origin (requires a reverse proxy) rather than hardcoding localhost.
-  if (typeof window !== "undefined") {
-    // eslint-disable-next-line no-console
-    console.warn(
-      "API base URL not configured. Set VITE_API_URL (or REACT_APP_API_URL) to your backend URL. Falling back to same-origin requests."
-    );
-  }
-
-  return "";
+  // A localhost fallback is development-only. Production deliberately returns
+  // an empty base so requests remain same-origin unless VITE_API_URL is set.
+  return getDevelopmentFallbacks()[0] || "";
 }
 
 export function getApiBaseUrlCandidates(preferredBaseUrl = "") {
   const candidatesRaw = [
+    getEnvApiBaseUrl(),
     getStoredApiBaseUrl(),
-    normalizeBaseUrl(
-      (
-        import.meta.env.VITE_API_URL ||
-        import.meta.env.REACT_APP_API_URL ||
-        import.meta.env.REACT_APP_API_BASE_URL
-      ) ?? ""
-    ),
     normalizeBaseUrl(preferredBaseUrl),
-    normalizeBaseUrl(LOCALHOST_API),
-    normalizeBaseUrl(getLocalCandidateBaseUrl()),
-    "",
-    LOCALHOST_API,
+    ...getDevelopmentFallbacks(),
   ];
   return Array.from(new Set(candidatesRaw.filter(Boolean)));
 }
 
-export { LOCALHOST_API, STORAGE_KEY_API_BASE };
+export { DEFAULT_LOCAL_API, STORAGE_KEY_API_BASE };

@@ -1,117 +1,174 @@
 import React, { useState } from "react";
+import { toast } from "sonner";
+import { AlertCircle, BookOpen, Eye, EyeOff, Loader2, Lock, LogIn, Mail, MapPin, Smartphone } from "lucide-react";
+
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
+import { BrandMark } from "../BrandMark";
+import { ThemeToggle } from "../ThemeToggle";
 import { useAuth } from "../../utils/authContext";
-import { toast } from "sonner";
-import { LogIn, Lock, Building2, User, Shield } from "lucide-react";
 
-export function Login({ expectedRole = null }) {
-  const [identifier, setIdentifier] = useState("");
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const POINTS = [
+  { icon: BookOpen, text: "Stock, cash book, labour and payments in one ledger" },
+  { icon: MapPin, text: "Live pickup requests on a map for field vendors" },
+  { icon: Smartphone, text: "Works on any phone, tablet or computer" },
+];
+
+export function Login({ expectedRole = null, onSwitchMode }) {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const { login, logout, loading } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const { login } = useAuth();
 
   const isAdminMode = expectedRole === "admin";
+  const trimmedEmail = email.trim();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setError("Enter a valid email address, for example name@gmail.com.");
+      return;
+    }
+
+    setError("");
+    setSubmitting(true);
     try {
-      const result = await login(identifier, password);
+      const result = await login(trimmedEmail, password, { expectedRole });
       if (!result?.ok) {
-        toast.error(result?.error || "Login failed");
+        setError(result?.error || "Sign in failed. Check your details and try again.");
         return;
       }
-
-      if (isAdminMode && result?.role !== "admin") {
-        await logout();
-        toast.error("Admin access required");
-        return;
-      }
-
       localStorage.removeItem("scrapco_login_target");
-
-      toast.success("Login successful");
-    } catch (error) {
-      toast.error("Login failed. Please try again.");
+      toast.success("Signed in");
+    } catch (_error) {
+      setError("Could not sign in. Check your internet connection and try again.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 to-green-100 dark:from-gray-900 dark:to-gray-800 p-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-6">
-          <div className="flex items-center justify-center mb-3">
-            <Building2 className="h-12 w-12 text-emerald-600 dark:text-emerald-400" />
-          </div>
-          <h1 className="text-2xl font-semibold leading-tight">
-            <span className="text-green-600 dark:text-green-400">G</span>
-            <span className="text-green-600 dark:text-green-400">T</span>
-            <span className="text-black">C</span>
-          </h1>
+    <div className="app-auth-shell gt-split bg-muted text-foreground">
+      <aside className="gt-split__brand">
+        <BrandMark size="md" />
+        <div className="gt-split__pitch">
+          <h2 className="gt-split__title">Scrap business management, in one place.</h2>
+          <p className="gt-split__lead">
+            Track stock, payments and pickups for your godown, collectors and vendors.
+          </p>
+          <ul className="gt-split__points">
+            {POINTS.map(({ icon: Icon, text }) => (
+              <li key={text}>
+                <Icon aria-hidden="true" />
+                <span>{text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="gt-split__foot">Powered by ScrapCo</p>
+      </aside>
+
+      <main className="gt-split__form">
+        <div className="gt-split__tools">
+          <ThemeToggle />
         </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              {isAdminMode ? (
-                <>
-                  <Shield className="h-4 w-4" /> Admin Login
-                </>
-              ) : (
-                "Login"
-              )}
-            </CardTitle>
-            <CardDescription></CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="identifier">Email or Phone</Label>
-                <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+        <div className="gt-login">
+          <div className="gt-login__card">
+            <header className="gt-login__head">
+              <h1 className="gt-login__title">{isAdminMode ? "Admin sign in" : "Sign in"}</h1>
+              <p className="gt-muted">
+                {isAdminMode
+                  ? "Use your administrator email and password."
+                  : "Use the email address and password for your account."}
+              </p>
+            </header>
+
+            <form onSubmit={handleSubmit} className="gt-form" noValidate>
+              {error ? (
+                <div className="gt-alert gt-alert--danger" role="alert">
+                  <AlertCircle className="size-4" aria-hidden="true" /> {error}
+                </div>
+              ) : null}
+
+              <div className="gt-field">
+                <Label htmlFor="email">Email address</Label>
+                <div className="gt-input">
+                  <Mail className="gt-input__icon" aria-hidden="true" />
                   <Input
-                    id="identifier"
-                    placeholder="email@example.com or +91xxxxxxxxxx"
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    className="pl-10"
+                    id="email"
+                    name="email"
+                    type="email"
+                    placeholder="name@gmail.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    disabled={submitting}
                     required
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="gt-field">
                 <Label htmlFor="password">Password</Label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <div className="gt-input">
+                  <Lock className="gt-input__icon" aria-hidden="true" />
                   <Input
                     id="password"
-                    type="password"
-                    placeholder="Password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Enter your password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="pl-10"
                     autoComplete="current-password"
+                    disabled={submitting}
                     required
                   />
+                  <button
+                    type="button"
+                    className="gt-input__toggle"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
                 </div>
               </div>
 
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading ? (
-                  "Signing in..."
+              <Button type="submit" className="gt-btn-lg gt-btn-hero w-full" disabled={submitting || !trimmedEmail || !password}>
+                {submitting ? (
+                  <>
+                    <Loader2 className="animate-spin" aria-hidden="true" /> Signing in…
+                  </>
                 ) : (
                   <>
-                    <LogIn className="mr-2 h-4 w-4" /> Sign In
+                    <LogIn aria-hidden="true" /> Sign in
                   </>
                 )}
               </Button>
+
+              <p className="gt-form__hint">Forgot your password? Ask your administrator to reset it.</p>
             </form>
-          </CardContent>
-        </Card>
-      </div>
+
+            {typeof onSwitchMode === "function" ? (
+              <button type="button" className="gt-login__switch" onClick={onSwitchMode}>
+                {isAdminMode ? "Back to standard sign in" : "Administrator sign in"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </main>
     </div>
   );
 }

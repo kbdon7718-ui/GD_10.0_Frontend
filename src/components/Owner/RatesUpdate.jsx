@@ -1,6 +1,10 @@
 // src/components/Owners/RatesUpdate.jsx  (or wherever you keep it)
 import React, { useEffect, useState } from "react";
 import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
+import {
   Card,
   CardHeader,
   CardTitle,
@@ -48,20 +52,47 @@ import {
 import { toast } from "sonner";
 import { formatINR } from "../../utils/currencyFormat";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
+import { LoadingState } from "../ui/loading-state";
+import { ErrorState } from "../ui/error-state";
+import { EmptyState } from "../ui/empty-state";
+import {
+  addMaterial,
+  addRateVendor,
+  deleteMaterial,
+  deleteRateVendor,
+  listGlobalRates,
+  listVendorsWithRates,
+  setVendorRate,
+  updateGlobalRate,
+} from "../../api/rates";
 
 /**
  * RatesUpdate component
  * - Manage global material rates and vendor-specific rates
  */
 export default function RatesUpdate() {
-  const API = getApiBaseUrl();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const { setRefreshHandler } = usePageRefresh();
-  // data
-  const [materials, setMaterials] = useState([]); // global scrap_types
-  const [vendors, setVendors] = useState([]); // vendors with rates
+
+  const {
+    data: ratesResult,
+    loading,
+    error,
+    refetch: fetchAll,
+  } = useApiResource(async () => {
+    const [materialsResult, vendorsResult] = await Promise.all([
+      listGlobalRates(),
+      listVendorsWithRates(),
+    ]);
+    return {
+      materials: materialsResult?.materials || [],
+      vendors: vendorsResult?.vendors || [],
+    };
+  });
+  const materials = ratesResult?.materials || [];
+  const vendors = ratesResult?.vendors || [];
 
   // add material dialog
   const [addMaterialOpen, setAddMaterialOpen] = useState(false);
@@ -86,148 +117,98 @@ export default function RatesUpdate() {
   const [setVendorRateOpen, setSetVendorRateOpen] = useState(false);
   const [selectedVendorForRate, setSelectedVendorForRate] = useState(null);
   const [vendorRatesDraft, setVendorRatesDraft] = useState({});
-  const [savingVendorRates, setSavingVendorRates] = useState(false);
 
-  // fetch all
-  const fetchAll = async () => {
-    try {
-      const [mRes, vRes] = await Promise.all([
-        fetch(`${API}/api/rates/global`),
-        fetch(`${API}/api/rates/vendors-with-rates`),
-      ]);
-      const mJson = await mRes.json();
-      const vJson = await vRes.json();
+  const {
+    paginatedItems: paginatedMaterials,
+    paginationProps: materialPagination,
+  } = usePaginatedItems(materials);
+  const {
+    paginatedItems: paginatedVendors,
+    paginationProps: vendorPagination,
+  } = usePaginatedItems(vendors, { pageSize: 20 });
+  const {
+    paginatedItems: paginatedRateMaterials,
+    paginationProps: rateMaterialPagination,
+  } = usePaginatedItems(materials, { resetKey: selectedVendorForRate?.vendor_id });
 
-      if (mRes.ok) setMaterials(mJson.materials || []);
-      else {
-        toast.error(mJson.error || "Failed to load materials");
-        setMaterials([]);
+  const { mutate: removeMaterial } = useApiMutation(deleteMaterial, {
+    successMessage: "Material deleted",
+  });
+  const { mutate: removeVendor } = useApiMutation(deleteRateVendor, {
+    successMessage: "Vendor deleted",
+  });
+  const { mutate: createMaterial } = useApiMutation(addMaterial, {
+    successMessage: "Material added",
+    onSuccess: () => {
+      setAddMaterialOpen(false);
+      setNewMaterial({ materialType: "", baseRate: "" });
+    },
+  });
+  const { mutate: saveGlobalRate } = useApiMutation(updateGlobalRate, {
+    successMessage: "Global rate updated and vendor rates adjusted",
+    onSuccess: () => {
+      setEditMaterialOpen(false);
+      setEditingMaterial(null);
+      setNewGlobalRate("");
+    },
+  });
+  const { mutate: createVendor } = useApiMutation(addRateVendor, {
+    successMessage: "Vendor added",
+    onSuccess: () => {
+      setAddVendorOpen(false);
+      setNewVendor({ name: "", vendorType: "feriwala" });
+    },
+  });
+  const { mutate: saveVendorRates, loading: savingVendorRates } = useApiMutation(
+    async (rows) => {
+      for (const row of rows) {
+        await setVendorRate({
+          vendor_id: selectedVendorForRate.vendor_id,
+          scrap_type_id: row.id,
+          vendor_rate: row.rate,
+        });
       }
-
-      if (vRes.ok) setVendors(vJson.vendors || []);
-      else {
-        toast.error(vJson.error || "Failed to load vendors");
-        setVendors([]);
-      }
-    } catch (err) {
-      toast.error("Failed to fetch rate data");
-      console.error(err);
+    },
+    {
+      successMessage: "Vendor rates saved",
+      onSuccess: () => {
+        setSetVendorRateOpen(false);
+        setSelectedVendorForRate(null);
+        setVendorRatesDraft({});
+      },
     }
-  };
-
-  useEffect(() => {
-    setRefreshHandler(fetchAll);
-    return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [API]);
-
-  useEffect(() => {
-    fetchAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Derived stats (safe)
-  const validMaterialRates = materials.filter(
-    (m) => m && m.global_rate != null && !Number.isNaN(Number(m.global_rate))
   );
 
-  const averageRate =
-    validMaterialRates.length > 0
-      ? validMaterialRates.reduce((s, m) => s + Number(m.global_rate || 0), 0) /
-        validMaterialRates.length
-      : 0;
-
-  const lastUpdated = (() => {
-    const validDates = materials
-      .map((m) => {
-        if (!m || !m.last_updated) return null;
-        const d = new Date(m.last_updated);
-        return isNaN(d.getTime()) ? null : d.getTime();
-      })
-      .filter(Boolean);
-    if (validDates.length === 0) return "N/A";
-    return new Date(Math.max(...validDates)).toLocaleDateString("en-IN");
-  })();
+  useEffect(() => {
+    const refreshRates = () => fetchAll().catch(() => {});
+    setRefreshHandler(refreshRates);
+    return () => setRefreshHandler(null);
+  }, [fetchAll, setRefreshHandler]);
 
   // safe delete handlers
-  const handleDeleteMaterial = async (scrap_type_id) => {
+  const handleDeleteMaterial = (scrapTypeId) => {
     if (!window.confirm("Delete this material?")) return;
-
-    try {
-      const res = await fetch(
-        `${API}/api/rates/delete-material/${scrap_type_id}`,
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        toast.success("Material deleted");
-        fetchAll();
-      } else {
-        toast.error(data.error || "Failed to delete material");
-      }
-    } catch (err) {
-      toast.error("Failed to delete");
-      console.error(err);
-    }
+    removeMaterial(scrapTypeId).catch(() => {});
   };
 
-  const handleDeleteVendor = async (vendor_id) => {
+  const handleDeleteVendor = (vendorId) => {
     if (!window.confirm("Delete this vendor?")) return;
-
-    try {
-      const res = await fetch(`${API}/api/rates/delete-vendor/${vendor_id}`, {
-        method: "DELETE",
-      });
-
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        toast.success("Vendor deleted");
-        fetchAll();
-      } else {
-        toast.error(data.error || "Failed to delete vendor");
-      }
-    } catch (err) {
-      toast.error("Failed to delete vendor");
-      console.error(err);
-    }
+    removeVendor(vendorId).catch(() => {});
   };
 
   // Add material
-  const handleAddMaterial = async () => {
+  const handleAddMaterial = () => {
     const name = (newMaterial.materialType || "").trim();
     const rate = Number(newMaterial.baseRate);
     if (!name || Number.isNaN(rate) || rate <= 0) {
       toast.error("Enter valid material name and base rate");
       return;
     }
-    try {
-      const res = await fetch(`${API}/api/rates/add-material`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          material_type: name,
-          base_rate: rate,
-        }),
-      });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error || "Failed to add");
-      toast.success("Material added");
-      setAddMaterialOpen(false);
-      setNewMaterial({ materialType: "", baseRate: "" });
-      fetchAll();
-    } catch (err) {
-      toast.error(err.message || "Failed to add material");
-      console.error(err);
-    }
+    createMaterial({ material_type: name, base_rate: rate }).catch(() => {});
   };
 
   // Update global
-  const handleUpdateGlobal = async () => {
+  const handleUpdateGlobal = () => {
     if (!editingMaterial) {
       toast.error("No material selected");
       return;
@@ -237,110 +218,69 @@ export default function RatesUpdate() {
       toast.error("Enter a valid new global rate");
       return;
     }
-    try {
-      const res = await fetch(`${API}/api/rates/update-global`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          scrap_type_id: editingMaterial.id,
-          new_global_rate: rate,
-        }),
-      });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error || "Failed to update global rate");
-      toast.success("Global rate updated and vendor rates adjusted");
-      setEditMaterialOpen(false);
-      setEditingMaterial(null);
-      setNewGlobalRate("");
-      fetchAll();
-    } catch (err) {
-      toast.error(err.message || "Failed to update global rate");
-      console.error(err);
-    }
+    saveGlobalRate({
+      scrap_type_id: editingMaterial.id,
+      new_global_rate: rate,
+    }).catch(() => {});
   };
 
   // Add vendor
-  const handleAddVendor = async () => {
+  const handleAddVendor = () => {
     const name = (newVendor.name || "").trim();
     if (!name || !newVendor.vendorType) {
       toast.error("Enter vendor name and type");
       return;
     }
-    try {
-      const res = await fetch(`${API}/api/rates/add-vendor`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          vendor_type: newVendor.vendorType,
-        }),
-      });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error || "Failed to add vendor");
-      toast.success("Vendor added");
-      setAddVendorOpen(false);
-      setNewVendor({ name: "", vendorType: "feriwala" });
-      fetchAll();
-    } catch (err) {
-      toast.error(err.message || "Failed to add vendor");
-      console.error(err);
-    }
+    createVendor({ name, vendor_type: newVendor.vendorType }).catch(() => {});
   };
 
-  const handleSaveVendorRates = async () => {
+  const handleSaveVendorRates = () => {
     if (!selectedVendorForRate) {
       toast.error("Select vendor");
       return;
     }
-    if (!materials || materials.length === 0) {
+    if (materials.length === 0) {
       toast.error("No materials available");
       return;
     }
 
-    const rows = materials.map((m) => {
-      const raw = vendorRatesDraft?.[m.id];
-      const rate = Number(raw);
-      return {
-        id: m.id,
-        name: m.material_type,
-        rate,
-      };
-    });
-
-    const invalid = rows.find((r) => Number.isNaN(r.rate) || r.rate <= 0);
+    const rows = materials.map((material) => ({
+      id: material.id,
+      name: material.material_type,
+      rate: Number(vendorRatesDraft?.[material.id]),
+    }));
+    const invalid = rows.find((row) => Number.isNaN(row.rate) || row.rate <= 0);
     if (invalid) {
       toast.error(`Enter valid rate for ${invalid.name}`);
       return;
     }
 
-    setSavingVendorRates(true);
-    try {
-      for (const r of rows) {
-        const res = await fetch(`${API}/api/rates/set-vendor-rate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            vendor_id: selectedVendorForRate.vendor_id,
-            scrap_type_id: r.id,
-            vendor_rate: r.rate,
-          }),
-        });
-        const j = await res.json();
-        if (!res.ok) throw new Error(j.error || `Failed to set rate for ${r.name}`);
-      }
-
-      toast.success("Vendor rates saved");
-      setSetVendorRateOpen(false);
-      setSelectedVendorForRate(null);
-      setVendorRatesDraft({});
-      fetchAll();
-    } catch (err) {
-      toast.error(err.message || "Failed to save vendor rates");
-      console.error(err);
-    } finally {
-      setSavingVendorRates(false);
-    }
+    saveVendorRates(rows).catch(() => {});
   };
+
+  // Derived stats (safe)
+  const validMaterialRates = materials.filter(
+    (material) =>
+      material?.global_rate != null && !Number.isNaN(Number(material.global_rate))
+  );
+  const averageRate =
+    validMaterialRates.length > 0
+      ? validMaterialRates.reduce(
+          (sum, material) => sum + Number(material.global_rate || 0),
+          0
+        ) / validMaterialRates.length
+      : 0;
+  const validUpdatedDates = materials
+    .map((material) => {
+      if (!material?.last_updated) return null;
+      const date = new Date(material.last_updated);
+      return Number.isNaN(date.getTime()) ? null : date.getTime();
+    })
+    .filter(Boolean);
+  const lastUpdated =
+    validUpdatedDates.length === 0
+      ? "N/A"
+      : new Date(Math.max(...validUpdatedDates)).toLocaleDateString("en-IN");
 
   // helper to open set-vendor-rate modal with vendor
   const openSetRateModal = (vendor) => {
@@ -380,6 +320,13 @@ export default function RatesUpdate() {
     // If no change, show 0
     return change !== 0 ? change.toFixed(2) : "0";
   };
+
+  if (loading) {
+    return <LoadingState label="Loading rate data" />;
+  }
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchAll} retrying={loading} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -545,12 +492,12 @@ export default function RatesUpdate() {
                 <TableBody>
                   {materials.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="text-center py-8 text-gray-500">
-                        No materials
+                      <TableCell colSpan={5} className="p-0">
+                        <EmptyState title="No materials" message="Add a material to set its global rate." />
                       </TableCell>
                     </TableRow>
                   ) : (
-                    materials.map((m) => (
+                    paginatedMaterials.map((m) => (
                       <TableRow key={m.id}>
                         <TableCell>{m.material_type}</TableCell>
                         <TableCell className="font-semibold">{formatINR(m.global_rate)}</TableCell>
@@ -606,9 +553,9 @@ export default function RatesUpdate() {
           ) : (
             <div className="space-y-3">
               {materials.length === 0 ? (
-                <p className="text-sm text-gray-500 py-6 text-center">No materials</p>
+                <EmptyState title="No materials" message="Add a material to set its global rate." />
               ) : (
-                materials.map((m) => (
+                paginatedMaterials.map((m) => (
                   <Card key={m.id} className="w-full">
                     <CardContent className="p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
@@ -671,6 +618,7 @@ export default function RatesUpdate() {
               )}
             </div>
           )}
+          <CollectionPagination {...materialPagination} label="Global material rates" />
         </CardContent>
         </Card>
       </div>
@@ -709,12 +657,12 @@ export default function RatesUpdate() {
                 <TableBody>
                   {vendors.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={4} className="text-center py-8 text-gray-500">
-                        No vendors
+                      <TableCell colSpan={4} className="p-0">
+                        <EmptyState title="No vendors" message="Add a vendor to assign material rates." />
                       </TableCell>
                     </TableRow>
                   ) : (
-                    vendors.map((v) => (
+                    paginatedVendors.map((v) => (
                       <TableRow key={v.vendor_id}>
                         <TableCell>{v.vendor_name}</TableCell>
                         <TableCell className="capitalize">{v.type}</TableCell>
@@ -723,11 +671,14 @@ export default function RatesUpdate() {
                             <span className="text-sm text-gray-500">No rates set</span>
                           ) : (
                             <div className="flex gap-2 flex-wrap">
-                              {v.rates.map((r) => (
+                              {v.rates.slice(0, 5).map((r) => (
                                 <Badge key={r.scrap_type_id} className="gap-2">
                                   {r.scrap_type}: {formatINR(r.vendor_rate)} ({r.rate_offset >= 0 ? `+${formatINR(r.rate_offset)}` : formatINR(r.rate_offset)})
                                 </Badge>
                               ))}
+                              {v.rates.length > 5 ? (
+                                <Badge variant="outline">+{v.rates.length - 5} more</Badge>
+                              ) : null}
                             </div>
                           )}
                         </TableCell>
@@ -749,9 +700,9 @@ export default function RatesUpdate() {
           ) : (
             <div className="space-y-3">
               {vendors.length === 0 ? (
-                <p className="text-sm text-gray-500 py-6 text-center">No vendors</p>
+                <EmptyState title="No vendors" message="Add a vendor to assign material rates." />
               ) : (
-                vendors.map((v) => (
+                paginatedVendors.map((v) => (
                   <Card key={v.vendor_id} className="w-full">
                     <CardContent className="p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
@@ -775,7 +726,7 @@ export default function RatesUpdate() {
                           <p className="text-sm text-gray-500">No rates set</p>
                         ) : (
                           <div className="space-y-2">
-                            {v.rates.map((r) => (
+                            {v.rates.slice(0, 5).map((r) => (
                               <div key={r.scrap_type_id} className="rounded-md border bg-white dark:bg-gray-900 px-3 py-2">
                                 <div className="flex items-start justify-between gap-3">
                                   <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{r.scrap_type}</p>
@@ -786,6 +737,11 @@ export default function RatesUpdate() {
                                 </p>
                               </div>
                             ))}
+                            {v.rates.length > 5 ? (
+                              <p className="text-xs text-muted-foreground">
+                                +{v.rates.length - 5} more rates available in Set Rate
+                              </p>
+                            ) : null}
                           </div>
                         )}
                       </div>
@@ -795,6 +751,7 @@ export default function RatesUpdate() {
               )}
             </div>
           )}
+          <CollectionPagination {...vendorPagination} label="Vendor rates" />
         </CardContent>
         </Card>
       </div>
@@ -888,13 +845,14 @@ export default function RatesUpdate() {
                 <div className="text-right">Rate (₹/kg)</div>
               </div>
               <div className="max-h-[55vh] overflow-y-auto divide-y">
-                {materials.map((m) => (
+                {paginatedRateMaterials.map((m) => (
                   <div key={m.id} className="grid grid-cols-2 gap-2 px-3 py-2 items-center">
                     <div className="truncate text-sm text-gray-900 dark:text-white">{m.material_type}</div>
                     <div className="flex justify-end">
                       <Input
+                        aria-label={`${m.material_type} vendor rate`}
                         type="number"
-                        className="w-32 text-right"
+                        className="w-full text-right sm:w-32"
                         value={vendorRatesDraft?.[m.id] ?? ""}
                         onChange={(e) =>
                           setVendorRatesDraft((prev) => ({
@@ -907,6 +865,11 @@ export default function RatesUpdate() {
                   </div>
                 ))}
               </div>
+              <CollectionPagination
+                {...rateMaterialPagination}
+                label="Vendor rate materials"
+                className="mx-3 mb-3"
+              />
             </div>
           </div>
 

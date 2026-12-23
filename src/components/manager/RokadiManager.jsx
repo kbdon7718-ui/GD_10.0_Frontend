@@ -5,12 +5,20 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
-import { useData } from '../../utils/dataContext';
 import { toast } from 'sonner';
 import { Plus, Pencil, Trash2, Save, X, TrendingUp, TrendingDown } from 'lucide-react';
-import { useSubmitOnce } from '../../utils/useSubmitOnce';
 import { formatDate } from '../../utils/dateFormat';
 import { useMediaQuery } from '../../utils/useMediaQuery';
+import { useApiMutation, useApiResource } from '../../utils/useApiResource';
+import { LoadingState } from '../ui/loading-state';
+import { ErrorState } from '../ui/error-state';
+import {
+  addRokadiTransaction,
+  debitRokadi,
+  listBankRokadiHistory,
+  listCashRokadiHistory,
+  listRokadiAccounts,
+} from '../../api/rokadi';
 
 const CASH_IN_CATEGORIES = [
   'Sales Revenue', 'Scrap Sales', 'Dealer Payment', 'Customer Payment', 'Other Income'
@@ -22,7 +30,30 @@ const CASH_OUT_CATEGORIES = [
 
 export function RokadiManager() {
   const isDesktop = useMediaQuery('(min-width: 768px)');
-  const { rokadiTransactions, addRokadiTransaction, updateRokadiTransaction, deleteRokadiTransaction, rokadiAccounts } = useData();
+  const { data, loading, error, refetch: loadRokadi } = useApiResource(async () => {
+    const [accountsResult, cashResult, bankResult] = await Promise.all([
+      listRokadiAccounts(),
+      listCashRokadiHistory(),
+      listBankRokadiHistory(),
+    ]);
+    const normalize = (transaction, paymentMode) => ({
+      ...transaction,
+      amount: Number(transaction.amount || 0),
+      transactionType: transaction.type === 'credit' ? 'Cash In' : 'Cash Out',
+      paymentMode,
+      description: transaction.reference || '',
+      balanceAfterTransaction: 0,
+    });
+    return {
+      accounts: accountsResult?.accounts || [],
+      transactions: [
+        ...(cashResult?.transactions || []).map((item) => normalize(item, 'cash')),
+        ...(bankResult?.transactions || []).map((item) => normalize(item, 'bank')),
+      ].sort((a, b) => new Date(b.date) - new Date(a.date)),
+    };
+  });
+  const rokadiAccounts = data?.accounts || [];
+  const rokadiTransactions = data?.transactions || [];
   
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -49,73 +80,54 @@ export function RokadiManager() {
     setEditingId(null);
   };
 
-  const calculateBalance = () => {
-    let balance = 0;
-    const sortedTransactions = [...rokadiTransactions].sort((a, b) => 
-      new Date(a.date).getTime() - new Date(b.date).getTime()
-    );
-    
-    sortedTransactions.forEach(txn => {
-      if (txn.transactionType === 'Cash In') {
-        balance += txn.amount;
-      } else {
-        balance -= txn.amount;
-      }
-    });
-    
-    return balance;
-  };
+  const currentBalance = rokadiAccounts.reduce(
+    (sum, account) => sum + Number(account.balance || 0),
+    0
+  );
 
-  const [isSubmitting, wrap] = useSubmitOnce();
+  const { mutate: saveTransaction, loading: isSubmitting } = useApiMutation(
+    async (payload) => payload.type === 'debit'
+      ? debitRokadi(payload)
+      : addRokadiTransaction(payload),
+    {
+      successMessage: 'Rokadi transaction added!',
+      refreshOnSuccess: false,
+      onSuccess: () => {
+        resetForm();
+        loadRokadi().catch(() => {});
+      },
+    }
+  );
 
-  const handleSubmit = wrap((e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     
-    const currentBalance = calculateBalance();
-    const balanceAfterTransaction = formData.transactionType === 'Cash In' 
-      ? currentBalance + formData.amount 
-      : currentBalance - formData.amount;
-    
-    // Determine account mapping: for debits, cash payments use cash account, upi/bank use bank account
-    let account_id = formData.account_id || null;
-    if (formData.transactionType === 'Cash Out') {
-      if (formData.paymentMode === 'cash') {
-        account_id = rokadiAccounts.find(a => a.account_type === 'cash')?.id || account_id;
-      } else {
-        // upi or bank -> use bank account
-        account_id = rokadiAccounts.find(a => a.account_type === 'bank')?.id || account_id;
-      }
+    const accountType = formData.paymentMode === 'cash' ? 'cash' : 'bank';
+    const account = rokadiAccounts.find((item) => item.account_type === accountType);
+    if (formData.transactionType === 'Cash In' && !account) {
+      toast.error(`${accountType} account not found`);
+      return;
     }
+    const common = {
+      amount: Number(formData.amount),
+      category: formData.category,
+      reference: formData.description,
+      date: formData.date,
+    };
+    
+    const payload = formData.transactionType === 'Cash Out'
+      ? { ...common, type: 'debit', payment_mode: formData.paymentMode }
+      : { ...common, type: 'credit', account_id: account.id };
 
-    if (editingId) {
-      updateRokadiTransaction(editingId, { ...formData, account_id, balanceAfterTransaction });
-      toast.success('Rokadi transaction updated!');
-    } else {
-      addRokadiTransaction({ ...formData, account_id, balanceAfterTransaction });
-      toast.success('Rokadi transaction added!');
-    }
-    
-    resetForm();
+    await saveTransaction(payload).catch(() => {});
   };
 
-  const handleEdit = (transaction) => {
-    setFormData({
-      date: transaction.date,
-      transactionType: transaction.transactionType,
-      paymentMode: transaction.paymentMode || 'cash',
-      category: transaction.category,
-      description: transaction.description,
-      amount: transaction.amount,
-    });
-    setEditingId(transaction.id);
-    setIsAdding(true);
+  const handleEdit = () => {
+    toast.error('Editing Rokadi transactions requires a backend update endpoint.');
   };
 
-  const handleDelete = (id) => {
-    if (window.confirm('Are you sure you want to delete this transaction?')) {
-      deleteRokadiTransaction(id);
-      toast.success('Transaction deleted!');
-    }
+  const handleDelete = () => {
+    toast.error('Deleting Rokadi transactions requires a backend delete endpoint.');
   };
 
   const totalCashIn = rokadiTransactions
@@ -126,7 +138,8 @@ export function RokadiManager() {
     .filter(t => t.transactionType === 'Cash Out')
     .reduce((sum, t) => sum + t.amount, 0);
 
-  const currentBalance = calculateBalance();
+  if (loading) return <LoadingState label="Loading cash book transactions" />;
+  if (error) return <ErrorState error={error} onRetry={loadRokadi} retrying={loading} />;
 
   return (
     <div className="space-y-4">
@@ -175,7 +188,7 @@ export function RokadiManager() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Rokadi (Cash) Transactions</CardTitle>
+              <CardTitle>Cash Book Transactions</CardTitle>
               <CardDescription>Track daily cash inflows and outflows</CardDescription>
             </div>
             {!isAdding && (

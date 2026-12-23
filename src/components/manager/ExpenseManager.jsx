@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Card,
   CardContent,
@@ -24,11 +24,18 @@ import {
   TableHeader,
   TableRow,
 } from "../ui/table";
-import { toast } from "sonner";
 import { Plus, Save, X } from "lucide-react";
+import { createExpense, listExpenses } from "../../api/expenses";
+import { listFeriwalaBalances } from "../../api/feriwala";
+import { listLabour, recordLabourWithdrawal } from "../../api/labour";
+import { listVendorsWithRates } from "../../api/rates";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
 import { formatDate } from "../../utils/dateFormat";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
+import { CollectionPagination, usePaginatedItems } from "../ui/collection-pagination";
 
 const EXPENSE_CATEGORIES = [
   "Godam",
@@ -50,13 +57,19 @@ const normalizePaymentMode = (mode) => {
 
 export function ExpenseManager() {
   const isDesktop = useMediaQuery("(min-width: 768px)");
-  const [expenses, setExpenses] = useState([]);
-  const [labours, setLabours] = useState([]);
-  const [feriwalas, setFeriwalas] = useState([]);
-  const [kabadiwalas, setKabadiwalas] = useState([]);
+  const expensesResource = useApiResource(listExpenses);
+  const labourResource = useApiResource(listLabour);
+  const feriwalaResource = useApiResource(listFeriwalaBalances);
+  const kabadiwalaResource = useApiResource(listVendorsWithRates);
+
+  const expenses = expensesResource.data?.expenses || [];
+  const labours = labourResource.data?.labour || [];
+  const feriwalas = feriwalaResource.data?.balances || [];
+  const kabadiwalas = (kabadiwalaResource.data?.vendors || []).filter(
+    (vendor) => vendor.type === "kabadiwala"
+  );
 
   const [isAdding, setIsAdding] = useState(false);
-  const [loading, setLoading] = useState(false);
 
   const [formData, setFormData] = useState({
     date: new Date().toISOString().split("T")[0],
@@ -68,70 +81,24 @@ export function ExpenseManager() {
     labour_id: null,
   });
 
-  const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-  const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
-  const API = getApiBaseUrl();
-
-  /* ================= LABOURS ================= */
-  useEffect(() => {
-    if (!API) return;
-
-    fetch(
-      `${API}/api/labour/all?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-    )
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) setLabours(data.labour);
-      });
-  }, [API]);
-
-  /* ================= FERIWALA (balances) ================= */
-  useEffect(() => {
-    if (!API) return;
-
-    fetch(
-      `${API}/api/feriwala/balances?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-    )
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) setFeriwalas(data.balances);
-      });
-  }, [API]);
-
-  /* ================= KABADIWALA (same as KabadiwalaManager) ================= */
-  useEffect(() => {
-    if (!API) return;
-
-    fetch(`${API}/api/rates/vendors-with-rates`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) {
-          const filtered = data.vendors.filter(
-            (v) => v.type === "kabadiwala"
-          );
-          setKabadiwalas(filtered);
+  const { mutate: saveExpense, loading } = useApiMutation(
+    async ({ payload, labourWithdrawal }) => {
+      if (labourWithdrawal) {
+        // Expense remains the primary record; preserve the historical best-effort
+        // labour-history side effect without blocking the expense on failure.
+        try {
+          await recordLabourWithdrawal(labourWithdrawal);
+        } catch (_error) {
+          // The normalized primary expense error, if any, is surfaced below.
         }
-      })
-      .catch(() => toast.error("Failed to load kabadiwalas"));
-  }, [API]);
-
-  /* ================= EXPENSE LIST ================= */
-  const fetchExpenses = async () => {
-    try {
-      const res = await fetch(
-        `${API}/api/expenses/list?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-      if (data.success) setExpenses(data.expenses);
-    } catch {
-      toast.error("Failed to load expenses");
+      }
+      return createExpense(payload);
+    },
+    {
+      successMessage: "Payment recorded successfully",
+      refreshOnSuccess: false,
     }
-  };
-
-  useEffect(() => {
-    if (API) fetchExpenses();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [API]);
+  );
 
   const resetForm = () => {
     setFormData({
@@ -144,95 +111,66 @@ export function ExpenseManager() {
       labour_id: null,
     });
     setIsAdding(false);
-    setLoading(false);
   };
 
   /* ================= SUBMIT ================= */
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (loading) return;
-    setLoading(true);
+
+    const payload = {
+      date: formData.date,
+      category: formData.category,
+      description: formData.description || "",
+      amount: Number(formData.amount),
+      payment_mode: normalizePaymentMode(formData.transactionMode),
+      paid_to: "",
+      labour_id: null,
+      vendor_id: null,
+      vendor_type: null,
+    };
+    let labourWithdrawal = null;
+
+    if (formData.category === "Labour") {
+      payload.labour_id = formData.labour_id;
+      payload.paid_to =
+        labours.find((labour) => labour.id === formData.labour_id)?.name || "";
+      labourWithdrawal = {
+        labour_id: formData.labour_id,
+        date: formData.date,
+        amount: Number(formData.amount),
+        mode: normalizePaymentMode(formData.transactionMode),
+      };
+    }
+
+    if (formData.category === "Feriwala") {
+      const vendor = feriwalas.find(
+        (item) => item.vendor_id === formData.paymentTo
+      );
+      payload.vendor_id = formData.paymentTo;
+      payload.vendor_type = "feriwala";
+      payload.paid_to = vendor?.vendor_name || "";
+    }
+
+    if (formData.category === "Kabadiwala") {
+      const vendor = kabadiwalas.find(
+        (item) => item.vendor_id === formData.paymentTo
+      );
+      payload.vendor_id = formData.paymentTo;
+      payload.vendor_type = "kabadiwala";
+      payload.paid_to = vendor?.vendor_name || "";
+    }
+
+    if (!["Labour", "Feriwala", "Kabadiwala"].includes(formData.category)) {
+      payload.paid_to = formData.paymentTo;
+    }
 
     try {
-      const payload = {
-        company_id: COMPANY_ID,
-        godown_id: GODOWN_ID,
-        date: formData.date,
-        category: formData.category,
-        description: formData.description || "",
-        amount: Number(formData.amount),
-        payment_mode: normalizePaymentMode(formData.transactionMode),
-        paid_to: "",
-        labour_id: null,
-        vendor_id: null,
-        vendor_type: null,
-      };
-
-      // LABOUR
-      if (formData.category === "Labour") {
-        payload.labour_id = formData.labour_id;
-        payload.paid_to =
-          labours.find((l) => l.id === formData.labour_id)?.name || "";
-
-        // Also record as withdrawal for labour history
-        await fetch(`${API}/api/labour/withdraw`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            company_id: COMPANY_ID,
-            godown_id: GODOWN_ID,
-            labour_id: formData.labour_id,
-            date: formData.date,
-            amount: Number(formData.amount),
-            mode: normalizePaymentMode(formData.transactionMode),
-          }),
-        });
-        // Intentionally fire-and-forget: expense is primary record
-      }
-
-      // FERIWALA
-      if (formData.category === "Feriwala") {
-        const v = feriwalas.find(
-          (x) => x.vendor_id === formData.paymentTo
-        );
-        payload.vendor_id = formData.paymentTo;
-        payload.vendor_type = "feriwala";
-        payload.paid_to = v?.vendor_name || "";
-      }
-
-      // KABADIWALA
-      if (formData.category === "Kabadiwala") {
-        const v = kabadiwalas.find(
-          (x) => x.vendor_id === formData.paymentTo
-        );
-        payload.vendor_id = formData.paymentTo;
-        payload.vendor_type = "kabadiwala";
-        payload.paid_to = v?.vendor_name || "";
-      }
-
-      // OTHER
-      if (
-        !["Labour", "Feriwala", "Kabadiwala"].includes(formData.category)
-      ) {
-        payload.paid_to = formData.paymentTo;
-      }
-
-      const res = await fetch(`${API}/api/expenses`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-
-      toast.success("Payment recorded successfully");
-      fetchExpenses();
+      await saveExpense({ payload, labourWithdrawal });
       resetForm();
-    } catch (err) {
-      toast.error(err.message || "Failed");
-    } finally {
-      setLoading(false);
+      await expensesResource.refetch();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
   };
 
@@ -240,6 +178,10 @@ export function ExpenseManager() {
     (sum, e) => sum + Number(e.amount || 0),
     0
   );
+  const {
+    paginatedItems: paginatedExpenses,
+    paginationProps: expensesPagination,
+  } = usePaginatedItems(expenses);
 
   return (
     <div className="space-y-6">
@@ -271,6 +213,20 @@ export function ExpenseManager() {
         </CardHeader>
 
         <CardContent className="px-3 sm:px-6">
+          {labourResource.loading || feriwalaResource.loading || kabadiwalaResource.loading ? (
+            <LoadingState label="Loading payment options" className="mb-6" />
+          ) : labourResource.error || feriwalaResource.error || kabadiwalaResource.error ? (
+            <ErrorState
+              error={labourResource.error || feriwalaResource.error || kabadiwalaResource.error}
+              onRetry={() => Promise.all([
+                labourResource.refetch(),
+                feriwalaResource.refetch(),
+                kabadiwalaResource.refetch(),
+              ])}
+              retrying={labourResource.loading || feriwalaResource.loading || kabadiwalaResource.loading}
+              className="mb-6"
+            />
+          ) : null}
           {isAdding && (
             <form
               onSubmit={handleSubmit}
@@ -468,7 +424,22 @@ export function ExpenseManager() {
           )}
 
 
-          {isDesktop ? (
+          {expensesResource.loading ? (
+            <LoadingState label="Loading expenses" className="mt-6" />
+          ) : expensesResource.error ? (
+            <ErrorState
+              error={expensesResource.error}
+              onRetry={expensesResource.refetch}
+              retrying={expensesResource.loading}
+              className="mt-6"
+            />
+          ) : expenses.length === 0 ? (
+            <EmptyState
+              title="No expenses yet"
+              message="Add an expense to start tracking daily spending."
+              className="mt-6"
+            />
+          ) : isDesktop ? (
             <div className="overflow-x-auto mt-6">
               <Table>
                 <TableHeader>
@@ -489,7 +460,7 @@ export function ExpenseManager() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    expenses.map((e) => (
+                    paginatedExpenses.map((e) => (
                       <TableRow key={e.id}>
                         <TableCell>{formatDate(e.date)}</TableCell>
                         <TableCell>{e.category}</TableCell>
@@ -510,7 +481,7 @@ export function ExpenseManager() {
               {expenses.length === 0 ? (
                 <p className="text-sm text-gray-500 py-6 text-center">No expenses yet</p>
               ) : (
-                expenses.map((e) => (
+                paginatedExpenses.map((e) => (
                   <Card key={e.id} className="w-full">
                     <CardContent className="p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
@@ -545,6 +516,9 @@ export function ExpenseManager() {
               )}
             </div>
           )}
+          {!expensesResource.loading && !expensesResource.error && expenses.length > 0 ? (
+            <CollectionPagination {...expensesPagination} label="Manager expenses" />
+          ) : null}
         </CardContent>
       </Card>
     </div>

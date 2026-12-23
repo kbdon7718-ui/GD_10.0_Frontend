@@ -6,10 +6,13 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
+import { Label } from "../ui/label";
+import { RoleLayout } from "../RoleLayout";
 
 import { ArrowLeft, ImagePlus, Loader2, Send } from "lucide-react";
 
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
+import { runAiCommand, captureAiEntry } from "../../api/ai";
+import { useApiMutation } from "../../utils/useApiResource";
 import { geminiChat } from "../../utils/ai/geminiClient";
 
 function extractJsonObject(text) {
@@ -45,7 +48,6 @@ function normalizeFormPayload(payload) {
 
 export default function AiBotPage({ role = "owner" }) {
   const navigate = useNavigate();
-  const apiBase = getApiBaseUrl();
 
   const fileInputRef = useRef(null);
 
@@ -57,12 +59,20 @@ export default function AiBotPage({ role = "owner" }) {
   const [botMessages, setBotMessages] = useState(() => [
     {
       role: "assistant",
-      text: "Namaste! Photo add karo, phir Done dabao. Main form bana dunga.",
+      text: "Hello! Add a photo and press Done. I will prepare the form for you.",
     },
   ]);
 
   const [formDraft, setFormDraft] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
+  const { mutate: executeAiCommand } = useApiMutation(runAiCommand, {
+    successMessage: "",
+    errorMessage: () => "",
+    refreshOnSuccess: false,
+  });
+  const { mutate: submitAiEntry, loading: submitting } = useApiMutation(captureAiEntry, {
+    successMessage: "Entry submitted",
+    refreshOnSuccess: false,
+  });
 
   const chatSystemPrompt = useMemo(() => {
     const roleLabel = role === "manager" ? "Manager" : "Owner";
@@ -119,6 +129,21 @@ export default function AiBotPage({ role = "owner" }) {
     setChatDraft("");
 
     try {
+      // Slash-command: structured entry parsing
+      // Usage: /entry Raju kabadiwala iron 12kg rate 32 cash
+      if (text.toLowerCase().startsWith("/entry ")) {
+        const cmd = text.slice("/entry ".length).trim();
+        if (!cmd) throw new Error("/entry ke baad command likho");
+
+        const data = await executeAiCommand(cmd);
+        const pretty = JSON.stringify(data, null, 2);
+        setBotMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: pretty || "{}" },
+        ]);
+        return;
+      }
+
       const nextMessages = [...botMessages, { role: "user", text }];
       const reply = await geminiChat({
         systemPrompt: chatSystemPrompt,
@@ -127,8 +152,8 @@ export default function AiBotPage({ role = "owner" }) {
 
       setBotMessages((prev) => [...prev, { role: "assistant", text: reply || "(No response)" }]);
     } catch (e) {
-      toast.error("Gemini error", { description: e?.message || "Failed" });
-      setBotMessages((prev) => [...prev, { role: "assistant", text: "Sorry, abhi reply nahi aa paya." }]);
+      toast.error("AI error", { description: e?.message || "Failed" });
+      setBotMessages((prev) => [...prev, { role: "assistant", text: "Sorry, I could not reply right now. Please try again." }]);
     } finally {
       setChatPending(false);
     }
@@ -136,7 +161,7 @@ export default function AiBotPage({ role = "owner" }) {
 
   const analyzeToForm = async () => {
     if (!imageFile) {
-      toast.error("Pehle photo add karo");
+      toast.error("Add a photo first");
       return;
     }
     if (analyzing) return;
@@ -157,7 +182,7 @@ export default function AiBotPage({ role = "owner" }) {
           ...prev,
           {
             role: "assistant",
-            text: "Image analyze ho gaya, lekin form JSON parse nahi hua. Please ek baar phir try karo.",
+            text: "The image was analyzed, but the form data could not be read. Please try again.",
           },
         ]);
         return;
@@ -168,13 +193,13 @@ export default function AiBotPage({ role = "owner" }) {
 
       setBotMessages((prev) => [
         ...prev,
-        { role: "assistant", text: "Form ready hai. Aap edit kar sakte ho, phir niche Done dabao." },
+        { role: "assistant", text: "The form is ready. Review or edit it, then press Done below." },
       ]);
     } catch (e) {
       toast.error("Gemini error", { description: e?.message || "Failed" });
       setBotMessages((prev) => [
         ...prev,
-        { role: "assistant", text: "Sorry, abhi analyze nahi ho paaya. Thoda baad try karo." },
+        { role: "assistant", text: "Sorry, the image could not be analyzed right now. Please try again shortly." },
       ]);
     } finally {
       setAnalyzing(false);
@@ -192,31 +217,23 @@ export default function AiBotPage({ role = "owner" }) {
 
   const submitEntry = async () => {
     if (!formDraft) {
-      toast.error("Form abhi ready nahi hai");
+      toast.error("The form is not ready yet");
       return;
     }
     if (submitting) return;
 
-    setSubmitting(true);
     try {
-      const res = await fetch(`${apiBase}/api/ai/entry`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          role,
-          entryType: formDraft.entryType,
-          fields: formDraft.fields,
-          notes: formDraft.notes,
-          source: "gemini-image",
-          image: imageFile
-            ? { name: imageFile.name, type: imageFile.type, size: imageFile.size }
-            : null,
-        }),
+      await submitAiEntry({
+        role,
+        entryType: formDraft.entryType,
+        fields: formDraft.fields,
+        notes: formDraft.notes,
+        source: "gemini-image",
+        image: imageFile
+          ? { name: imageFile.name, type: imageFile.type, size: imageFile.size }
+          : null,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || `Submit failed (${res.status})`);
 
-      toast.success("Entry submitted");
       setBotMessages((prev) => [
         ...prev,
         { role: "user", text: "Done" },
@@ -226,48 +243,41 @@ export default function AiBotPage({ role = "owner" }) {
       // Reset for next entry
       setImageFile(null);
       setFormDraft(null);
-    } catch (e) {
-      toast.error("Submit error", { description: e?.message || "Failed" });
-    } finally {
-      setSubmitting(false);
+    } catch (_e) {
+      // useApiMutation surfaces the normalized server message.
     }
   };
 
   return (
-    <div className="min-h-[100dvh] bg-gray-50 flex flex-col">
-      {/* Top bar */}
-      <div className="sticky top-0 z-40 bg-white border-b px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Back"
-              onClick={() => navigate(-1)}
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <div>
-              <div className="text-base font-semibold text-gray-900">AI Bot</div>
-              <div className="text-xs text-gray-500">Photo → Form → Done</div>
-            </div>
-          </div>
-
+    <RoleLayout
+      role={role}
+      contentWidth="wide"
+      sectionKey={`${role}:ai-bot`}
+      sectionName="AI Bot"
+      headerActions={(
+        <>
+          <Button variant="ghost" size="icon" aria-label="Back" title="Back" onClick={() => navigate(-1)}>
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
           <Button variant="outline" onClick={() => navigate("/")}>Home</Button>
+        </>
+      )}
+    >
+      <div className="min-w-0 space-y-4 app-content-safe-bottom">
+        <div>
+          <h1 className="text-base font-semibold text-foreground">AI Bot</h1>
+          <p className="text-xs text-muted-foreground">Photo → Form → Done</p>
         </div>
-      </div>
 
-      <div className="flex-1 p-4 space-y-4 app-content-safe-bottom">
-        {/* Chat-like messages */}
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">Chat</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-2">
+            <div className="space-y-2" aria-live="polite">
               {botMessages.map((m, idx) => (
                 <div key={idx} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                  <div className={`max-w-[85%] rounded-xl border px-3 py-2 text-sm ${m.role === "user" ? "bg-white" : "bg-gray-50"}`}>
+                  <div className={`max-w-[85%] break-words rounded-xl border px-3 py-2 text-sm ${m.role === "user" ? "bg-card" : "bg-muted"}`}>
                     <div className="whitespace-pre-wrap break-words">{m.text}</div>
                   </div>
                 </div>
@@ -275,17 +285,15 @@ export default function AiBotPage({ role = "owner" }) {
             </div>
 
             <div className="mt-3 grid grid-cols-1 gap-2">
+              <Label htmlFor="ai-chat-message">Chat message</Label>
               <Textarea
+                id="ai-chat-message"
                 value={chatDraft}
                 onChange={(e) => setChatDraft(e.target.value)}
                 placeholder="Yaha normal chat message likho..."
                 disabled={chatPending || analyzing || submitting}
               />
-
-              <Button
-                onClick={sendChat}
-                disabled={!chatDraft.trim() || chatPending || analyzing || submitting}
-              >
+              <Button onClick={sendChat} disabled={!chatDraft.trim() || chatPending || analyzing || submitting}>
                 {chatPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
                 Send
               </Button>
@@ -293,93 +301,49 @@ export default function AiBotPage({ role = "owner" }) {
           </CardContent>
         </Card>
 
-        {/* Photo add */}
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Photo</CardTitle>
-          </CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-sm">Photo</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={onPhotoSelected}
-            />
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-sm text-gray-700 truncate">
-                {imageFile ? imageFile.name : "No photo added"}
-              </div>
+            <input ref={fileInputRef} id="ai-photo" aria-label="Pickup photo" type="file" accept="image/*" capture="environment" className="hidden" onChange={onPhotoSelected} />
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 truncate text-sm text-foreground">{imageFile ? imageFile.name : "No photo added"}</div>
               <Button variant="outline" onClick={pickPhoto} disabled={analyzing || chatPending || submitting}>
                 <ImagePlus className="h-4 w-4 mr-2" /> Add Photo
               </Button>
             </div>
-
-            <Button
-              className="w-full"
-              onClick={analyzeToForm}
-              disabled={!imageFile || analyzing || submitting || chatPending}
-            >
-              {analyzing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-              Done
+            <Button className="w-full" onClick={analyzeToForm} disabled={!imageFile || analyzing || submitting || chatPending}>
+              {analyzing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}Done
             </Button>
           </CardContent>
         </Card>
 
-        {/* Generated editable form */}
         {formDraft ? (
           <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Generated Form (Editable)</CardTitle>
-            </CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">Generated Form (Editable)</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-2">
-                <div className="text-xs text-gray-500">Entry Type</div>
-                <Input
-                  value={formDraft.entryType}
-                  onChange={(e) => setFormDraft((p) => ({ ...p, entryType: e.target.value }))}
-                />
+                <Label htmlFor="ai-entry-type">Entry Type</Label>
+                <Input id="ai-entry-type" value={formDraft.entryType} onChange={(e) => setFormDraft((p) => ({ ...p, entryType: e.target.value }))} />
               </div>
-
               <div className="space-y-3">
                 {formDraft.fields.map((f, idx) => (
-                  <div key={`${f.key}-${idx}`} className="grid grid-cols-1 gap-2">
-                    <Input
-                      value={f.label}
-                      onChange={(e) => updateField(idx, { label: e.target.value })}
-                    />
-                    <Input
-                      value={f.value}
-                      onChange={(e) => updateField(idx, { value: e.target.value })}
-                      placeholder="Value"
-                    />
+                  <div key={`${f.key}-${idx}`} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Input aria-label={`Field ${idx + 1} label`} value={f.label} onChange={(e) => updateField(idx, { label: e.target.value })} />
+                    <Input aria-label={`${f.label || `Field ${idx + 1}`} value`} value={f.value} onChange={(e) => updateField(idx, { value: e.target.value })} placeholder="Value" />
                   </div>
                 ))}
               </div>
-
               <div className="space-y-2">
-                <div className="text-xs text-gray-500">Notes</div>
-                <Textarea
-                  value={formDraft.notes}
-                  onChange={(e) => setFormDraft((p) => ({ ...p, notes: e.target.value }))}
-                  placeholder="Optional"
-                />
+                <Label htmlFor="ai-entry-notes">Notes</Label>
+                <Textarea id="ai-entry-notes" value={formDraft.notes} onChange={(e) => setFormDraft((p) => ({ ...p, notes: e.target.value }))} placeholder="Optional" />
               </div>
-
-              <Button
-                className="w-full"
-                onClick={submitEntry}
-                disabled={submitting || analyzing || chatPending}
-              >
-                {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                Done
+              <Button className="w-full" onClick={submitEntry} disabled={submitting || analyzing || chatPending}>
+                {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}Done
               </Button>
             </CardContent>
           </Card>
         ) : null}
       </div>
-    </div>
+    </RoleLayout>
   );
 }

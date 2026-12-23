@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
+import {
   Card,
   CardContent,
   CardHeader,
@@ -37,32 +41,40 @@ import { toast } from "sonner";
 import { OwnerReadOnlyBadge } from "./OwnerBadge";
 import { useMediaQuery } from "../../utils/useMediaQuery";
 import { ResizableHistoryModal } from "./ResizableHistoryModal";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
+import {
+  addLabour,
+  deleteLabour,
+  getLabourHistory,
+  getLabourSalarySummary,
+  listLabour,
+  updateLabour,
+} from "../../api/labour";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
 
 export function LabourSection() {
-  const API_URL = getApiBaseUrl();
-  const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-  const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
-
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const { setRefreshHandler } = usePageRefresh();
+  const labourResource = useApiResource(listLabour);
+  const summaryResource = useApiResource(getLabourSalarySummary, {
+    immediate: false,
+  });
+  const ledgerResource = useApiResource(getLabourHistory, { immediate: false });
+
+  const labours = labourResource.data?.labour || [];
+  const salarySummary = summaryResource.data?.summary || [];
+  const ledgerEntries = ledgerResource.data?.entries || [];
+  const ledgerTotals = ledgerResource.data?.totals || null;
 
   const [activeTab, setActiveTab] = useState("labour");
-  const [labours, setLabours] = useState([]);
-  const [salarySummary, setSalarySummary] = useState([]);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingWorker, setEditingWorker] = useState(null);
-
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [ledgerWorker, setLedgerWorker] = useState(null);
-  const [ledgerLoading, setLedgerLoading] = useState(false);
-  const [ledgerEntries, setLedgerEntries] = useState([]);
-  const [ledgerTotals, setLedgerTotals] = useState(null);
 
   const [newWorker, setNewWorker] = useState({
     name: "",
@@ -72,55 +84,34 @@ export function LabourSection() {
     monthly_salary: 0,
   });
 
-  /* ================= FETCH ================= */
-
-  const fetchLabours = async () => {
-    try {
-      const res = await fetch(
-        `${API_URL}/api/labour/all?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-      if (res.ok && data.success) setLabours(data.labour || []);
-      else toast.error(data.error || "Failed to fetch workers");
-    } catch {
-      toast.error("Connection error");
-    }
-  };
-
-  const fetchSalarySummary = async () => {
-    try {
-      setSummaryLoading(true);
-      const res = await fetch(
-        `${API_URL}/api/labour/salary/summary?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-      if (res.ok && data.success) setSalarySummary(data.summary || []);
-      else toast.error(data.error || "Failed to load summary");
-    } catch {
-      toast.error("Error loading summary");
-    } finally {
-      setSummaryLoading(false);
-    }
-  };
+  const { mutate: addWorker, loading: addLoading } = useApiMutation(addLabour, {
+    successMessage: "Labour added",
+    refreshOnSuccess: false,
+  });
+  const { mutate: saveWorker, loading: updateLoading } = useApiMutation(
+    ({ id, payload }) => updateLabour(id, payload),
+    { successMessage: "Worker updated", refreshOnSuccess: false }
+  );
+  const { mutate: removeWorker, loading: deleteLoading } = useApiMutation(
+    deleteLabour,
+    { successMessage: "Worker deleted", refreshOnSuccess: false }
+  );
 
   useEffect(() => {
-    fetchLabours();
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === "summary") fetchSalarySummary();
-  }, [activeTab, reloadKey]);
+    if (activeTab === "summary") {
+      summaryResource.refetch().catch(() => {});
+    }
+  }, [activeTab, summaryResource.refetch]);
 
   useEffect(() => {
     const handleRefresh = async () => {
-      await fetchLabours();
-      if (activeTab === "summary") await fetchSalarySummary();
+      await labourResource.refetch();
+      if (activeTab === "summary") await summaryResource.refetch();
     };
 
     setRefreshHandler(handleRefresh);
     return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, reloadKey]);
+  }, [activeTab, labourResource.refetch, setRefreshHandler, summaryResource.refetch]);
 
   /* ================= ADD ================= */
 
@@ -139,31 +130,18 @@ export function LabourSection() {
     }
 
     try {
-      const res = await fetch(`${API_URL}/api/labour/add`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id: COMPANY_ID,
-          godown_id: GODOWN_ID,
-          ...newWorker,
-        }),
+      await addWorker(newWorker);
+      setIsAddDialogOpen(false);
+      setNewWorker({
+        name: "",
+        contact: "",
+        worker_type: "Labour",
+        daily_wage: 0,
+        monthly_salary: 0,
       });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        toast.success("Labour added");
-        setIsAddDialogOpen(false);
-        setNewWorker({
-          name: "",
-          contact: "",
-          worker_type: "Labour",
-          daily_wage: 0,
-          monthly_salary: 0,
-        });
-        fetchLabours();
-      } else toast.error(data.error || "Failed to add labour");
-    } catch {
-      toast.error("Connection error");
+      await labourResource.refetch();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized error message.
     }
   };
 
@@ -175,47 +153,27 @@ export function LabourSection() {
   };
 
   const handleUpdateWorker = async () => {
+    if (!editingWorker) return;
     try {
-      const res = await fetch(`${API_URL}/api/labour/${editingWorker.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id: COMPANY_ID,
-          godown_id: GODOWN_ID,
-          ...editingWorker,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        toast.success("Worker updated");
-        setEditOpen(false);
-        fetchLabours();
-        setReloadKey((k) => k + 1);
-      } else toast.error(data.error || "Update failed");
-    } catch {
-      toast.error("Connection error");
+      await saveWorker({ id: editingWorker.id, payload: editingWorker });
+      setEditOpen(false);
+      await labourResource.refetch();
+      if (activeTab === "summary") await summaryResource.refetch();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized error message.
     }
   };
 
   const handleDeleteWorker = async () => {
-    if (!window.confirm("Delete this worker? This cannot be undone.")) return;
+    if (!editingWorker || !window.confirm("Delete this worker? This cannot be undone.")) return;
 
     try {
-      const res = await fetch(
-        `${API_URL}/api/labour/${editingWorker.id}`,
-        { method: "DELETE" }
-      );
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        toast.success("Worker deleted");
-        setEditOpen(false);
-        fetchLabours();
-        setReloadKey((k) => k + 1);
-      } else toast.error(data.error || "Delete failed");
-    } catch {
-      toast.error("Connection error");
+      await removeWorker(editingWorker.id);
+      setEditOpen(false);
+      await labourResource.refetch();
+      if (activeTab === "summary") await summaryResource.refetch();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized error message.
     }
   };
 
@@ -223,6 +181,43 @@ export function LabourSection() {
 
   const labourWorkers = labours.filter((w) => w.worker_type === "Labour");
   const contractors = labours.filter((w) => w.worker_type === "Contractor");
+
+  const ledgerRows = ledgerEntries.map((entry, index) => {
+    const amount = Number(entry.amount ?? 0);
+    const desktopDelta =
+      entry.entry_type === "Salary"
+        ? amount
+        : entry.entry_type === "Payment"
+          ? -amount
+          : Number(entry.delta ?? 0);
+
+    return { entry, index, amount, desktopDelta };
+  });
+  let desktopLedgerBalance = 0;
+  let mobileLedgerBalance = 0;
+  ledgerRows.forEach((row) => {
+    desktopLedgerBalance += row.desktopDelta;
+    mobileLedgerBalance += row.entry.entry_type === "Salary" ? row.amount : -row.amount;
+    row.desktopBalance = desktopLedgerBalance;
+    row.mobileBalance = mobileLedgerBalance;
+  });
+
+  const {
+    paginatedItems: paginatedLabourWorkers,
+    paginationProps: labourPagination,
+  } = usePaginatedItems(labourWorkers);
+  const {
+    paginatedItems: paginatedContractors,
+    paginationProps: contractorPagination,
+  } = usePaginatedItems(contractors);
+  const {
+    paginatedItems: paginatedSalarySummary,
+    paginationProps: salarySummaryPagination,
+  } = usePaginatedItems(salarySummary);
+  const {
+    paginatedItems: paginatedLedgerRows,
+    paginationProps: ledgerPagination,
+  } = usePaginatedItems(ledgerRows, { resetKey: ledgerWorker?.id });
 
   /* ================= LEDGER ================= */
 
@@ -238,40 +233,16 @@ export function LabourSection() {
     return typeof name === "string" && name.trim().length > 0 ? name : "—";
   };
 
-  const loadLedger = async (worker) => {
-    try {
-      setLedgerWorker(worker);
-      setLedgerOpen(true);
-      setLedgerLoading(true);
-
-      const res = await fetch(
-        `${API_URL}/api/labour/history/${worker.id}?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to load ledger");
-      }
-
-      setLedgerEntries(data.entries || []);
-      setLedgerTotals(data.totals || null);
-    } catch (err) {
-      console.error(err);
-      toast.error(err.message || "Failed to load ledger");
-      setLedgerOpen(false);
-      setLedgerWorker(null);
-      setLedgerEntries([]);
-      setLedgerTotals(null);
-    } finally {
-      setLedgerLoading(false);
-    }
+  const loadLedger = (worker) => {
+    setLedgerWorker(worker);
+    setLedgerOpen(true);
+    ledgerResource.refetch(worker.id).catch(() => {});
   };
 
   const closeLedger = () => {
     setLedgerOpen(false);
     setLedgerWorker(null);
-    setLedgerEntries([]);
-    setLedgerTotals(null);
+    ledgerResource.setData(null);
   };
 
   /* ================= UI ================= */
@@ -309,7 +280,11 @@ export function LabourSection() {
             <OwnerReadOnlyBadge />
           </div>
 
-          <Button onClick={() => setIsAddDialogOpen(true)} className="w-full sm:w-auto">
+          <Button
+            onClick={() => setIsAddDialogOpen(true)}
+            className="w-full sm:w-auto"
+            disabled={addLoading}
+          >
             <Plus className="w-4 h-4 mr-1" /> Add Labour
           </Button>
         </div>
@@ -346,7 +321,17 @@ export function LabourSection() {
           <CardContent className="pt-4">
             {/* LABOUR */}
             <TabsContent value="labour">
-              {isDesktop ? (
+              {labourResource.loading ? (
+                <LoadingState label="Loading workers" />
+              ) : labourResource.error ? (
+                <ErrorState
+                  error={labourResource.error}
+                  onRetry={labourResource.refetch}
+                  retrying={labourResource.loading}
+                />
+              ) : labourWorkers.length === 0 ? (
+                <EmptyState title="No workers" message="No labour workers found." />
+              ) : isDesktop ? (
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader>
@@ -366,7 +351,7 @@ export function LabourSection() {
                           </TableCell>
                         </TableRow>
                       ) : (
-                        labourWorkers.map((w) => (
+                        paginatedLabourWorkers.map((w) => (
                           <TableRow key={w.id}>
                             <TableCell>{w.name}</TableCell>
                             <TableCell>{formatINR(w.monthly_salary)}</TableCell>
@@ -392,7 +377,7 @@ export function LabourSection() {
                   {labourWorkers.length === 0 ? (
                     <p className="text-sm text-gray-500 py-6 text-center">No workers found</p>
                   ) : (
-                    labourWorkers.map((w) => (
+                    paginatedLabourWorkers.map((w) => (
                       <Card key={w.id} className="w-full">
                         <CardContent className="p-4 space-y-3">
                           <div className="flex items-start justify-between gap-3">
@@ -427,11 +412,24 @@ export function LabourSection() {
                   )}
                 </div>
               )}
+              {!labourResource.loading && !labourResource.error && labourWorkers.length > 0 ? (
+                <CollectionPagination {...labourPagination} label="Labour workers" />
+              ) : null}
             </TabsContent>
 
             {/* CONTRACTOR */}
             <TabsContent value="contractor">
-              {isDesktop ? (
+              {labourResource.loading ? (
+                <LoadingState label="Loading contractors" />
+              ) : labourResource.error ? (
+                <ErrorState
+                  error={labourResource.error}
+                  onRetry={labourResource.refetch}
+                  retrying={labourResource.loading}
+                />
+              ) : contractors.length === 0 ? (
+                <EmptyState title="No contractors" message="No contractors found." />
+              ) : isDesktop ? (
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader>
@@ -451,7 +449,7 @@ export function LabourSection() {
                           </TableCell>
                         </TableRow>
                       ) : (
-                        contractors.map((c) => (
+                        paginatedContractors.map((c) => (
                           <TableRow key={c.id}>
                             <TableCell>{c.name}</TableCell>
                             <TableCell>{c.contact}</TableCell>
@@ -473,7 +471,7 @@ export function LabourSection() {
                   {contractors.length === 0 ? (
                     <p className="text-sm text-gray-500 py-6 text-center">No contractors found</p>
                   ) : (
-                    contractors.map((c) => (
+                    paginatedContractors.map((c) => (
                       <Card key={c.id} className="w-full">
                         <CardContent className="p-4 space-y-3">
                           <div className="flex items-start justify-between gap-3">
@@ -496,12 +494,23 @@ export function LabourSection() {
                   )}
                 </div>
               )}
+              {!labourResource.loading && !labourResource.error && contractors.length > 0 ? (
+                <CollectionPagination {...contractorPagination} label="Contractors" />
+              ) : null}
             </TabsContent>
 
             {/* SUMMARY */}
             <TabsContent value="summary">
-              {summaryLoading ? (
-                <p className="text-center py-10">Loading…</p>
+              {summaryResource.loading ? (
+                <LoadingState label="Loading salary summary" />
+              ) : summaryResource.error ? (
+                <ErrorState
+                  error={summaryResource.error}
+                  onRetry={() => summaryResource.refetch().catch(() => {})}
+                  retrying={summaryResource.loading}
+                />
+              ) : salarySummary.length === 0 ? (
+                <EmptyState title="No summary" message="No salary summary is available." />
               ) : (
                 <>
                   {isDesktop ? (
@@ -525,7 +534,7 @@ export function LabourSection() {
                               </TableCell>
                             </TableRow>
                           ) : (
-                            salarySummary.map((r) => (
+                            paginatedSalarySummary.map((r) => (
                               <TableRow key={r.labour_id}>
                                 <TableCell>{getDisplayName(r)}</TableCell>
                                 <TableCell>
@@ -550,7 +559,7 @@ export function LabourSection() {
                       {salarySummary.length === 0 ? (
                         <p className="text-sm text-gray-500 py-6 text-center">No summary available</p>
                       ) : (
-                        salarySummary.map((r) => (
+                        paginatedSalarySummary.map((r) => (
                           <Card key={r.labour_id} className="w-full">
                             <CardContent className="p-4 space-y-3">
                               <div className="flex items-start justify-between gap-3">
@@ -581,6 +590,9 @@ export function LabourSection() {
                   )}
                 </>
               )}
+              {!summaryResource.loading && !summaryResource.error && salarySummary.length > 0 ? (
+                <CollectionPagination {...salarySummaryPagination} label="Salary summary" />
+              ) : null}
             </TabsContent>
           </CardContent>
         </Card>
@@ -607,10 +619,10 @@ export function LabourSection() {
           )}
 
           <DialogFooter className="flex justify-between">
-            <Button variant="destructive" onClick={handleDeleteWorker}>
+            <Button variant="destructive" onClick={handleDeleteWorker} disabled={deleteLoading}>
               <Trash2 className="w-4 h-4 mr-1" /> Delete
             </Button>
-            <Button onClick={handleUpdateWorker}>Save Changes</Button>
+            <Button onClick={handleUpdateWorker} disabled={updateLoading}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -676,7 +688,7 @@ export function LabourSection() {
       <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
         Cancel
       </Button>
-      <Button onClick={handleAddWorker}>Add Labour</Button>
+      <Button onClick={handleAddWorker} disabled={addLoading}>Add Labour</Button>
     </DialogFooter>
   </DialogContent>
 </Dialog>
@@ -689,10 +701,18 @@ export function LabourSection() {
         defaultWidth={1000}
         defaultHeight={650}
       >
-        {ledgerLoading ? (
-          <p className="text-center py-8 text-gray-500">Loading…</p>
+        {ledgerResource.loading ? (
+          <LoadingState variant="spinner" label="Loading worker ledger" />
+        ) : ledgerResource.error ? (
+          <ErrorState
+            error={ledgerResource.error}
+            onRetry={() =>
+              ledgerResource.refetch(ledgerWorker.id).catch(() => {})
+            }
+            retrying={ledgerResource.loading}
+          />
         ) : !ledgerWorker ? (
-          <p className="text-center py-8 text-gray-500">No worker selected</p>
+          <EmptyState title="No worker selected" message="Select a worker to view history." />
         ) : (
           <div className="space-y-4">
             <Card>
@@ -728,15 +748,11 @@ export function LabourSection() {
             </div>
 
             {ledgerEntries.length === 0 ? (
-              <div className="text-center py-12">
-                <div className="mx-auto w-16 h-16 bg-gray-100 dark:bg-gray-800 rounded-full flex items-center justify-center mb-4">
-                  <FileSpreadsheet className="w-8 h-8 text-gray-400" />
-                </div>
-                <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">No Transaction History</h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto">
-                  No salary payments, withdrawals, or expenses found for this worker. History will appear here once transactions are recorded.
-                </p>
-              </div>
+              <EmptyState
+                title="No Transaction History"
+                message="No salary payments, withdrawals, or expenses found for this worker. History will appear here once transactions are recorded."
+                icon={FileSpreadsheet}
+              />
             ) : isDesktop ? (
               <div className="overflow-x-auto">
                 <Table>
@@ -751,110 +767,83 @@ export function LabourSection() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-  {(() => {
-    let running = 0;
+                    {paginatedLedgerRows.map(
+                      ({ entry: e, index, amount, desktopDelta, desktopBalance }) => {
+                        const isCredit = desktopDelta >= 0;
 
-    return ledgerEntries.map((e, idx) => {
-      const amt = Number(e.amount ?? 0);
-
-      // Decide balance effect safely
-      let delta = 0;
-      if (e.entry_type === "Salary") {
-        delta = amt;            // credit
-      } else if (e.entry_type === "Payment") {
-        delta = -amt;           // debit
-      } else {
-        // fallback for future entry types
-        delta = Number(e.delta ?? 0);
-      }
-
-      running += delta;
-
-      const isCredit = delta >= 0;
-
-      return (
-        <TableRow key={idx}>
-          <TableCell>
-            {e.date ? new Date(e.date).toLocaleDateString() : "—"}
-          </TableCell>
-
-          <TableCell>{e.entry_type || "—"}</TableCell>
-
-          <TableCell>{e.mode || "—"}</TableCell>
-
-          <TableCell
-            className={`text-right font-medium ${
-              isCredit ? "text-green-700" : "text-red-700"
-            }`}
-          >
-            {formatINR(amt)}
-          </TableCell>
-
-          <TableCell className="text-right font-semibold">
-            {formatINR(running)}
-          </TableCell>
-
-          <TableCell className="text-sm text-gray-600 dark:text-gray-400">
-            {e.remarks || (e.entry_type === "Expense" ? e.description : "—")}
-          </TableCell>
-        </TableRow>
-      );
-    });
-  })()}
-</TableBody>
+                        return (
+                          <TableRow key={index}>
+                            <TableCell>
+                              {e.date ? new Date(e.date).toLocaleDateString() : "—"}
+                            </TableCell>
+                            <TableCell>{e.entry_type || "—"}</TableCell>
+                            <TableCell>{e.mode || "—"}</TableCell>
+                            <TableCell
+                              className={`text-right font-medium ${
+                                isCredit ? "text-primary" : "text-red-700"
+                              }`}
+                            >
+                              {formatINR(amount)}
+                            </TableCell>
+                            <TableCell className="text-right font-semibold">
+                              {formatINR(desktopBalance)}
+                            </TableCell>
+                            <TableCell className="text-sm text-gray-600 dark:text-gray-400">
+                              {e.remarks || (e.entry_type === "Expense" ? e.description : "—")}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      }
+                    )}
+                  </TableBody>
 
                 </Table>
               </div>
             ) : (
               <div className="space-y-3">
-                {(() => {
-                  let running = 0;
-                  return ledgerEntries.map((e, idx) => {
-                    const amt = Number(e.amount || 0);
-                    const isSalary = e.entry_type === "Salary";
-                    running += isSalary ? amt : -amt;
-                    return (
-                      <Card key={idx}>
-                        <CardContent className="p-4 space-y-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 mb-1">
-                                <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
-                                  e.entry_type === 'Salary' ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' :
-                                  e.entry_type === 'Payment' ? 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' :
-                                  'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
-                                }`}>
-                                  {e.entry_type}
-                                </span>
-                                <span className="text-xs text-gray-500">
-                                  {e.mode || "—"}
-                                </span>
-                              </div>
-                              <p className="text-xs text-gray-500 dark:text-gray-400">
-                                {e.date ? new Date(e.date).toLocaleDateString() : "—"}
-                              </p>
-                              {(e.remarks || (e.entry_type === "Expense" && e.description)) && (
-                                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                                  {e.remarks || e.description}
-                                </p>
-                              )}
-                            </div>
-                            <div className="text-right shrink-0">
-                              <p className={`text-sm font-semibold ${
-                                e.entry_type === 'Salary' ? 'text-green-700' : 'text-red-700'
-                              }`}>
-                                {e.entry_type === 'Salary' ? '+' : '-'}{formatINR(amt)}
-                              </p>
-                              <p className="text-xs text-gray-500">Bal: {formatINR(running)}</p>
-                            </div>
+                {paginatedLedgerRows.map(({ entry: e, index, amount, mobileBalance }) => (
+                  <Card key={index}>
+                    <CardContent className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
+                              e.entry_type === 'Salary' ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' :
+                              e.entry_type === 'Payment' ? 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' :
+                              'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
+                            }`}>
+                              {e.entry_type}
+                            </span>
+                            <span className="text-xs text-gray-500">
+                              {e.mode || "—"}
+                            </span>
                           </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  });
-                })()}
+                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                            {e.date ? new Date(e.date).toLocaleDateString() : "—"}
+                          </p>
+                          {(e.remarks || (e.entry_type === "Expense" && e.description)) && (
+                            <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                              {e.remarks || e.description}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className={`text-sm font-semibold ${
+                            e.entry_type === 'Salary' ? 'text-primary' : 'text-red-700'
+                          }`}>
+                            {e.entry_type === 'Salary' ? '+' : '-'}{formatINR(amount)}
+                          </p>
+                          <p className="text-xs text-gray-500">Bal: {formatINR(mobileBalance)}</p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
               </div>
             )}
+            {ledgerEntries.length > 0 ? (
+              <CollectionPagination {...ledgerPagination} label="Worker ledger entries" />
+            ) : null}
           </div>
         )}
       </ResizableHistoryModal>

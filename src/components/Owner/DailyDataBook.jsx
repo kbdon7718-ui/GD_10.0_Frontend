@@ -40,8 +40,16 @@ import {
 import { formatDate, getTodayISO } from "../../utils/dateFormat";
 import { toast } from "sonner";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
+import { deleteExpense, getExpenseSummary, listExpenses, updateExpense } from "../../api/expenses";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
+import { LoadingState } from "../ui/loading-state";
+import { ErrorState } from "../ui/error-state";
+import { EmptyState } from "../ui/empty-state";
+import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
 
 export function DailyDataBook() {
   const { setRefreshHandler } = usePageRefresh();
@@ -50,55 +58,50 @@ export function DailyDataBook() {
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [filterDate, setFilterDate] = useState(todayISO);
-  const [expenses, setExpenses] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(false);
   const [slideDir, setSlideDir] = useState("right");
 
   // Edit dialog
   const [editOpen, setEditOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
 
-  const API_URL = getApiBaseUrl();
-  const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-  const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+  const {
+    data: dailyData,
+    loading,
+    error,
+    refetch,
+  } = useApiResource(
+    async () => {
+      const [expenseResult, summaryResult] = await Promise.all([
+        listExpenses({ date: filterDate }),
+        getExpenseSummary({ start_date: filterDate, end_date: filterDate }),
+      ]);
 
-  /* ================= FETCH ================= */
+      return {
+        expenses: expenseResult.expenses || [],
+        summary: summaryResult.summary || null,
+      };
+    },
+    { deps: [filterDate] }
+  );
 
-  const fetchExpenses = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(
-        `${API_URL}/api/expenses/list?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}&date=${filterDate}`
-      );
-      const data = await res.json();
-      if (data.success) setExpenses(data.expenses || []);
-      else toast.error("Failed to fetch expenses");
-    } catch {
-      toast.error("Error fetching expenses");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const expenses = dailyData?.expenses || [];
+  const summary = dailyData?.summary || null;
+  const {
+    paginatedItems: paginatedExpenses,
+    paginationProps: expensesPagination,
+  } = usePaginatedItems(expenses, { resetKey: filterDate });
 
-  const fetchSummary = async () => {
-    try {
-      const res = await fetch(
-        `${API_URL}/api/expenses/summary?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}&start_date=${filterDate}&end_date=${filterDate}`
-      );
-      const data = await res.json();
-      if (data.success) setSummary(data.summary);
-    } catch {}
-  };
+  const { mutate: removeExpense } = useApiMutation(deleteExpense, {
+    successMessage: "Expense deleted",
+    errorMessage: (err) => err?.message || "Delete error",
+    refreshOnSuccess: false,
+  });
 
-  useEffect(() => {
-    fetchExpenses();
-    fetchSummary();
-    // NOTE: fetchExpenses/fetchSummary are declared inline and depend on filterDate.
-    // Keeping only [filterDate] avoids extra re-renders/refetch cycles.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDate]);
-
+  const { mutate: saveExpense } = useApiMutation(updateExpense, {
+    successMessage: "Expense updated",
+    errorMessage: (err) => err?.message || "Update failed",
+    refreshOnSuccess: false,
+  });
 
   /* ================= DATE NAV ================= */
 
@@ -126,40 +129,24 @@ export function DailyDataBook() {
     if (!window.confirm("Delete this expense?")) return;
 
     try {
-      const res = await fetch(`${API_URL}/api/expenses/delete/${id}`, {
-        method: "DELETE",
-      });
-      const data = await res.json();
-      if (data.success) {
-        toast.success("Expense deleted");
-        fetchExpenses();
-        fetchSummary();
-      } else toast.error("Delete failed");
+      await removeExpense(id);
+      await refetch();
     } catch {
-      toast.error("Delete error");
+      // useApiMutation already displays the normalized error.
     }
   };
 
   /* ================= UPDATE ================= */
 
   const handleUpdate = async () => {
+    if (!editingExpense) return;
+
     try {
-      const res = await fetch(
-        `${API_URL}/api/expenses/update/${editingExpense.id}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(editingExpense),
-        }
-      );
-      const data = await res.json();
-      if (!data.success) throw new Error();
-      toast.success("Expense updated");
+      await saveExpense(editingExpense.id, editingExpense);
       setEditOpen(false);
-      fetchExpenses();
-      fetchSummary();
+      await refetch();
     } catch {
-      toast.error("Update failed");
+      // useApiMutation already displays the normalized error.
     }
   };
 
@@ -207,17 +194,15 @@ export function DailyDataBook() {
   };
 
   // Refresh button handler
-  const handleRefresh = () => {
-    fetchExpenses();
-    fetchSummary();
-    toast.success("Data refreshed");
-  };
-
   useEffect(() => {
+    const handleRefresh = async () => {
+      await refetch();
+      toast.success("Data refreshed");
+    };
+
     setRefreshHandler(handleRefresh);
     return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDate]);
+  }, [refetch, setRefreshHandler]);
 
   /* ================= UI ================= */
 
@@ -253,7 +238,7 @@ export function DailyDataBook() {
             </PopoverContent>
           </Popover>
 
-          <Button className="bg-green-600" size="sm" onClick={handleExport}>
+          <Button size="sm" onClick={handleExport}>
             <Download className="w-4 h-4 sm:mr-2" />
             <span className="hidden sm:inline">Export</span>
           </Button>
@@ -263,17 +248,23 @@ export function DailyDataBook() {
       {/* NOTEBOOK */}
       <div className="relative overflow-hidden">
         <button
+          type="button"
           onClick={prevDay}
           className="absolute left-0 top-1/2 -translate-y-1/2 z-10 p-2"
+          aria-label="Previous day"
+          title="Previous day"
         >
-          <ChevronLeft />
+          <ChevronLeft aria-hidden="true" />
         </button>
 
         <button
+          type="button"
           onClick={nextDay}
           className="absolute right-0 top-1/2 -translate-y-1/2 z-10 p-2"
+          aria-label="Next day"
+          title="Next day"
         >
-          <ChevronRight />
+          <ChevronRight aria-hidden="true" />
         </button>
 
         <div
@@ -281,7 +272,7 @@ export function DailyDataBook() {
             slideDir === "left" ? "-translate-x-2" : "translate-x-2"
           }`}
         >
-          <Card className="bg-[#fdfdfb] border-l-4 border-red-300 shadow-md">
+          <Card className="border-l-4 border-danger bg-card shadow-md">
             <CardHeader className="border-b">
               <CardTitle className="flex justify-between">
                 <span>{formatDate(filterDate)}</span>
@@ -293,14 +284,23 @@ export function DailyDataBook() {
 
             <CardContent>
               {loading ? (
-                <p className="text-center py-10">Loading page…</p>
+                <LoadingState rows={4} label="Loading daily expenses" />
+              ) : error ? (
+                <ErrorState
+                  error={error}
+                  title="Unable to load daily expenses"
+                  onRetry={refetch}
+                  retrying={loading}
+                />
+              ) : expenses.length === 0 ? (
+                <EmptyState
+                  title="No entries for this day"
+                  message="Expenses recorded for this date will appear here."
+                  className="border-0 bg-transparent"
+                />
               ) : (
                 <>
-                  {expenses.length === 0 ? (
-                    <p className="text-center py-8 text-gray-500">
-                      No entries for this day
-                    </p>
-                  ) : isDesktop ? (
+                  {isDesktop ? (
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -314,7 +314,7 @@ export function DailyDataBook() {
                       </TableHeader>
 
                       <TableBody>
-                        {expenses.map((e) => (
+                        {paginatedExpenses.map((e) => (
                           <TableRow key={e.id}>
                             <TableCell>{e.category}</TableCell>
                             <TableCell>{e.description}</TableCell>
@@ -350,7 +350,7 @@ export function DailyDataBook() {
                     </Table>
                   ) : (
                     <div className="space-y-3">
-                      {expenses.map((e) => (
+                      {paginatedExpenses.map((e) => (
                         <Card key={e.id} className="border">
                           <CardHeader className="pb-3">
                             <div className="flex items-start justify-between gap-3">
@@ -406,6 +406,10 @@ export function DailyDataBook() {
                       ))}
                     </div>
                   )}
+                  <CollectionPagination
+                    {...expensesPagination}
+                    label="Daily expenses"
+                  />
                 </>
               )}
             </CardContent>

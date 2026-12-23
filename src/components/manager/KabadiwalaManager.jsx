@@ -1,5 +1,3 @@
-// UPDATED FULL WORKING FILE: KabadiwalaManager.jsx
-
 /* eslint-disable no-unused-vars */
 
 import React, { useEffect, useState } from "react";
@@ -9,34 +7,55 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow
-} from "../ui/table";
 import { toast } from "sonner";
 import { Plus, Trash2, Save, X, IndianRupee } from "lucide-react";
-import { formatDate } from "../../utils/dateFormat";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
+import { createExpense } from "../../api/expenses";
+import {
+  addKabadiwalaPurchase,
+  listKabadiwalaBalances,
+  listKabadiwalaPurchases,
+  recordKabadiwalaPayment,
+} from "../../api/kabadiwala";
+import { listGlobalRates, listVendorsWithRates } from "../../api/rates";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
-const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
 
 export function KabadiwalaManager() {
-  const API_URL = getApiBaseUrl();
-  const [vendors, setVendors] = useState([]);
-  const [scrapTypes, setScrapTypes] = useState([]);
-  const [records, setRecords] = useState([]);
   const [activeForm, setActiveForm] = useState("purchase");
   const { setRefreshHandler } = usePageRefresh();
+  const vendorsResource = useApiResource(listVendorsWithRates);
+  const materialsResource = useApiResource(listGlobalRates);
+  const recordsResource = useApiResource(listKabadiwalaPurchases);
+  const balanceResource = useApiResource(
+    async (vendor_id, date) => {
+      const result = await listKabadiwalaBalances({ date });
+      const row = (result.balances || []).find(
+        (balance) => balance.vendor_id === vendor_id
+      );
+      return row || {
+        previous_balance: 0,
+        today_purchase: 0,
+        today_paid: 0,
+        balance: 0,
+      };
+    },
+    { immediate: false }
+  );
+  const vendors = (vendorsResource.data?.vendors || []).filter(
+    (vendor) => vendor.type === "kabadiwala"
+  );
+  const scrapTypes = materialsResource.data?.materials || [];
+  const records = recordsResource.data?.kabadiwala || [];
+  const balanceInfo = {
+    previous_balance: balanceResource.data?.previous_balance || 0,
+    today_purchase: balanceResource.data?.today_purchase || 0,
+    today_paid: balanceResource.data?.today_paid || 0,
+    current_balance: balanceResource.data?.balance || 0,
+  };
 
-  // NEW: daily balance info
-  const [balanceInfo, setBalanceInfo] = useState({
-    previous_balance: 0,
-    today_purchase: 0,
-    today_paid: 0,
-    current_balance: 0
-  });
-
-  // NEW: payment form
   const [payForm, setPayForm] = useState({
     vendor_id: "",
     amount: "",
@@ -52,91 +71,19 @@ export function KabadiwalaManager() {
     scraps: [{ scrap_type_id: "", weight: "", rate: 0, amount: 0, isNew: false, material: "" }],
   });
 
-  useEffect(() => {
-    loadVendors();
-    loadScrapTypes();
-    fetchList();
-  }, []);
+  const fetchBalanceForVendor = balanceResource.refetch;
 
   useEffect(() => {
     setRefreshHandler(() => {
-      loadVendors();
-      loadScrapTypes();
-      fetchList();
+      vendorsResource.refetch();
+      materialsResource.refetch();
+      recordsResource.refetch();
       if (form.vendor_id) fetchBalanceForVendor(form.vendor_id, form.date);
     });
 
     return () => setRefreshHandler(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.vendor_id, form.date]);
-
-  // Fetch vendors
-  const loadVendors = async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/rates/vendors-with-rates`);
-      const data = await res.json();
-      if (data.success) {
-        const filtered = data.vendors.filter(v => v.type === "kabadiwala");
-        setVendors(filtered);
-      }
-    } catch (err) {
-      toast.error("Failed to load vendors");
-    }
-  };
-
-  const loadScrapTypes = async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/rates/global`);
-      const data = await res.json();
-      if (data.success) setScrapTypes(data.materials || []);
-    } catch (err) {
-      toast.error("Failed to load materials");
-    }
-  };
-
-  const fetchList = async () => {
-    try {
-      const res = await fetch(
-        `${API_URL}/api/kabadiwala/list?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-      if (data.success) setRecords(data.kabadiwala || []);
-    } catch {
-      toast.error("Failed to load kabadiwala records");
-    }
-  };
-
-  // NEW: Fetch DAILY BALANCE for selected vendor
-  const fetchBalanceForVendor = async (vendor_id, date) => {
-    try {
-      const res = await fetch(
-        `${API_URL}/api/kabadiwala/balances?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}&date=${date}`
-      );
-      const data = await res.json();
-
-      if (!data.success) return;
-
-      const row = data.balances.find(b => b.vendor_id === vendor_id);
-      if (row) {
-        setBalanceInfo({
-          previous_balance: row.previous_balance,
-          today_purchase: row.today_purchase,
-          today_paid: row.today_paid,
-          current_balance: row.balance,
-        });
-      } else {
-        setBalanceInfo({
-          previous_balance: 0,
-          today_purchase: 0,
-          today_paid: 0,
-          current_balance: 0,
-        });
-      }
-
-    } catch {
-      toast.error("Balance fetch failed");
-    }
-  };
 
   // Vendor Change
   const onVendorChange = (vendor_id) => {
@@ -215,137 +162,114 @@ export function KabadiwalaManager() {
     0
   );
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { mutate: savePurchase, loading: purchaseLoading } = useApiMutation(
+    addKabadiwalaPurchase,
+    {
+      successMessage: "Saved",
+      refreshOnSuccess: false,
+    }
+  );
+  const { mutate: savePayment, loading: paymentLoading } = useApiMutation(
+    async (payload) => {
+      const result = await recordKabadiwalaPayment(payload);
+      const vendor = vendors.find((item) => item.vendor_id === payload.vendor_id);
+      try {
+        await createExpense({
+          date: payload.date,
+          category: "Kabadiwala",
+          description: payload.note || "",
+          amount: payload.amount,
+          payment_mode: payload.mode === "bank" ? "Bank" : "Cash",
+          paid_to: vendor?.vendor_name || "",
+          labour_id: null,
+          vendor_id: payload.vendor_id,
+          vendor_type: "kabadiwala",
+        });
+      } catch (_error) {
+        toast.error("Payment saved, but expense entry failed");
+      }
+      return result;
+    },
+    {
+      successMessage: "Payment recorded",
+      refreshOnSuccess: false,
+    }
+  );
+  const isSubmitting = purchaseLoading || paymentLoading;
 
-  // Submit Purchase
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
-    setIsSubmitting(true);
 
     if (!form.vendor_id) {
       toast.error("Select kabadiwala vendor");
-      setIsSubmitting(false);
       return;
     }
     if (
-      form.scraps.some((s) =>
-        !s.weight ||
-        (!s.isNew && !s.scrap_type_id) ||
-        (s.isNew && (!String(s.material || "").trim() || String(s.rate || "").trim() === ""))
+      form.scraps.some((scrap) =>
+        !scrap.weight ||
+        (!scrap.isNew && !scrap.scrap_type_id) ||
+        (scrap.isNew && (!String(scrap.material || "").trim() || String(scrap.rate || "").trim() === ""))
       )
     ) {
       toast.error("Fill all scrap rows");
-      setIsSubmitting(false);
       return;
     }
 
     try {
-      const body = {
-        company_id: COMPANY_ID,
-        godown_id: GODOWN_ID,
+      await savePurchase({
         vendor_id: form.vendor_id,
-        scraps: form.scraps.map((s) => ({
-          scrap_type_id: s.scrap_type_id || undefined,
-          material: s.isNew ? s.material : undefined,
-          weight: Number(s.weight),
-          rate: s.rate !== undefined && s.rate !== null && s.rate !== '' ? Number(s.rate) : undefined,
+        scraps: form.scraps.map((scrap) => ({
+          scrap_type_id: scrap.scrap_type_id || undefined,
+          material: scrap.isNew ? scrap.material : undefined,
+          weight: Number(scrap.weight),
+          rate: scrap.rate !== undefined && scrap.rate !== null && scrap.rate !== ""
+            ? Number(scrap.rate)
+            : undefined,
         })),
         date: form.date,
-      };
-
-      const res = await fetch(`${API_URL}/api/kabadiwala/add`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
       });
-
-      const data = await res.json();
-
-      if (data.success) {
-        toast.success("Saved");
-        fetchList();
-        fetchBalanceForVendor(form.vendor_id, form.date);
-
-        setForm({
-          date: new Date().toISOString().split("T")[0],
-          vendor_id: "",
-          vehicle_number: "",
-          scraps: [{ scrap_type_id: "", weight: "", rate: 0, amount: 0, isNew: false, material: "" }],
-        });
-      } else toast.error(data.error);
-    } catch (err) {
-      toast.error("Server error");
-    } finally {
-      setIsSubmitting(false);
+      setForm({
+        date: new Date().toISOString().split("T")[0],
+        vendor_id: "",
+        vehicle_number: "",
+        scraps: [{ scrap_type_id: "", weight: "", rate: 0, amount: 0, isNew: false, material: "" }],
+      });
+      await recordsResource.refetch();
+      await fetchBalanceForVendor(form.vendor_id, form.date);
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
   };
 
-  // Submit PAYMENT to kabadiwala
   const submitPayment = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
-    if (!payForm.vendor_id || !payForm.amount) return toast.error("Vendor & amount required");
-    setIsSubmitting(true);
+    if (!payForm.vendor_id || !payForm.amount) {
+      toast.error("Vendor & amount required");
+      return;
+    }
 
     try {
-      const res = await fetch(`${API_URL}/api/kabadiwala/withdrawal`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id: COMPANY_ID,
-          godown_id: GODOWN_ID,
-          vendor_id: payForm.vendor_id,
-          amount: Number(payForm.amount),
-          mode: payForm.mode,
-          note: payForm.note,
-          date: payForm.date,
-        }),
+      await savePayment({
+        vendor_id: payForm.vendor_id,
+        amount: Number(payForm.amount),
+        mode: payForm.mode,
+        note: payForm.note,
+        date: payForm.date,
       });
-
-      const data = await res.json();
-
-      if (data.success) {
-        toast.success("Payment recorded");
-        fetchList();
-        fetchBalanceForVendor(payForm.vendor_id, payForm.date);
-
-        const vendor = vendors.find((v) => v.vendor_id === payForm.vendor_id);
-        try {
-          await fetch(`${API_URL}/api/expenses`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              company_id: COMPANY_ID,
-              godown_id: GODOWN_ID,
-              date: payForm.date,
-              category: "Kabadiwala",
-              description: payForm.note || "",
-              amount: Number(payForm.amount),
-              payment_mode: payForm.mode === "bank" ? "Bank" : "Cash",
-              paid_to: vendor?.vendor_name || "",
-              labour_id: null,
-              vendor_id: payForm.vendor_id,
-              vendor_type: "kabadiwala",
-            }),
-          });
-        } catch {
-          toast.error("Payment saved, but expense entry failed");
-        }
-
-        setPayForm({
-          vendor_id: "",
-          amount: "",
-          mode: "cash",
-          note: "",
-          date: new Date().toISOString().split("T")[0],
-        });
-        setActiveForm("purchase");
-      } else toast.error(data.error || "Payment failed");
-    } catch (err) {
-      toast.error("Server error");
-    } finally {
-      setIsSubmitting(false);
+      setPayForm({
+        vendor_id: "",
+        amount: "",
+        mode: "cash",
+        note: "",
+        date: new Date().toISOString().split("T")[0],
+      });
+      setActiveForm("purchase");
+      await recordsResource.refetch();
+      await fetchBalanceForVendor(payForm.vendor_id, payForm.date);
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
   };
 
@@ -408,7 +332,24 @@ export function KabadiwalaManager() {
         </CardContent>
       </Card>
 */}
-   {activeForm === "purchase" ? (
+   {vendorsResource.loading || materialsResource.loading || recordsResource.loading ? (
+     <LoadingState label="Loading kabadiwala details" />
+   ) : vendorsResource.error || materialsResource.error || recordsResource.error ? (
+     <ErrorState
+       error={vendorsResource.error || materialsResource.error || recordsResource.error}
+       onRetry={() => Promise.all([
+         vendorsResource.refetch(),
+         materialsResource.refetch(),
+         recordsResource.refetch(),
+       ])}
+       retrying={vendorsResource.loading || materialsResource.loading || recordsResource.loading}
+     />
+   ) : vendors.length === 0 ? (
+     <EmptyState
+       title="No kabadiwala vendors available"
+       message="Add a kabadiwala vendor before recording purchases or withdrawals."
+     />
+   ) : activeForm === "purchase" ? (
 <Card>
   <CardHeader className="px-4 sm:px-6">
     <div className="flex justify-between items-center">
@@ -458,7 +399,7 @@ export function KabadiwalaManager() {
         <Label>Scrap Items</Label>
 
         {form.scraps.map((row, i) => (
-          <div key={i} className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 items-center p-2 bg-gray-50 rounded-lg sm:bg-transparent sm:p-0">
+          <div key={i} className="manager-scrap-row grid gap-2 sm:gap-3 items-center p-2 bg-gray-50 rounded-lg sm:bg-transparent sm:p-0">
 
             {/* Material */}
             <div className="space-y-1">
@@ -613,7 +554,7 @@ export function KabadiwalaManager() {
               />
             </div>
 
-            <div className="col-span-5 flex gap-2 mt-3">
+            <div className="manager-form-actions md:col-span-5 mt-3">
               <Button type="submit" disabled={isSubmitting}>
                 <IndianRupee className="mr-2" /> {isSubmitting ? 'Saving...' : 'Record Withdrawal'}
               </Button>

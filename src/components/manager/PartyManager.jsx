@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   Card,
   CardContent,
@@ -17,12 +17,14 @@ import {
   TableHeader,
   TableRow,
 } from "../ui/table";
-import { Plus, Trash2, Save, X, FileText } from "lucide-react";
-import { useSubmitOnce } from "../../utils/useSubmitOnce";
-import { toast } from "sonner";
+import { Plus, Trash2, Save, X } from "lucide-react";
+import { createPartySale, listPartySales } from "../../api/party";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
 import { formatDate } from "../../utils/dateFormat";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
 
 const MATERIAL_TYPES = [
   "Iron",
@@ -35,41 +37,22 @@ const MATERIAL_TYPES = [
 
 export function PartyManager() {
   const isDesktop = useMediaQuery("(min-width: 768px)");
-  const API = getApiBaseUrl();
-  const [sales, setSales] = useState([]);
+  const salesResource = useApiResource(listPartySales);
+  const sales = salesResource.data || [];
   const [isAdding, setIsAdding] = useState(false);
-  const [loading, setLoading] = useState(false);
 
   const [form, setForm] = useState({
     buyer: "",
     items: [{ material: "", weight: "", rate: "", amount: "" }],
   });
 
-  // ✅ Static IDs (will come from context later)
-  const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-  const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+  // Account selection is not part of app scope yet; task 7.12 will centralize it.
   const ACCOUNT_ID = "11a59a0a-bd93-41f3-bb45-ce0470a280c1";
 
-  // ✅ Fetch all Maal Out sales
-  const fetchSales = async () => {
-    try {
-      const res = await fetch(
-        `${API}/api/party/list/${COMPANY_ID}`
-      );
-      const data = await res.json();
-      if (res.ok) {
-        setSales(data.data || []);
-      } else {
-        toast.error(data.error || "Failed to load sales");
-      }
-    } catch (err) {
-      toast.error("Backend connection error");
-    }
-  };
-
-  useEffect(() => {
-    fetchSales();
-  }, []);
+  const { mutate: saveSale, loading } = useApiMutation(createPartySale, {
+    successMessage: "Sale recorded successfully!",
+    refreshOnSuccess: false,
+  });
 
   // ✅ Add new item row
   const handleAddItem = () =>
@@ -101,44 +84,27 @@ export function PartyManager() {
     setForm({ ...form, items: newItems });
   };
 
-  // ✅ Submit Sale (Maal Out)
-  const [isSubmitting, wrap] = useSubmitOnce();
-
-  const handleSubmit = wrap(async (e) => {
+  // Submit sale (Stock Out) through the party domain wrapper.
+  const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch(`${API}/api/party/add`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id: COMPANY_ID,
-          godown_id: GODOWN_ID,
-          buyer: form.buyer,
-          account_id: ACCOUNT_ID,
-          items: form.items,
-        }),
+      await saveSale({
+        buyer: form.buyer,
+        account_id: ACCOUNT_ID,
+        items: form.items,
       });
-
-      const data = await res.json();
-      if (res.ok) {
-        toast.success("Sale recorded successfully!");
-        setForm({
-          buyer: "",
-          items: [{ material: "", weight: "", rate: "", amount: "" }],
-        });
-        setIsAdding(false);
-        fetchSales(); // ✅ Refresh list
-      } else {
-        toast.error(data.error || "Error adding sale");
-      }
-    } catch (err) {
-      toast.error("Error connecting to backend");
-    } finally {
-      setLoading(false);
+      setForm({
+        buyer: "",
+        items: [{ material: "", weight: "", rate: "", amount: "" }],
+      });
+      setIsAdding(false);
+      await salesResource.refetch();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
   };
 
-  // ✅ Total Sales
+  // Total Sales
   const totalSales = sales.reduce(
     (sum, s) => sum + (parseFloat(s.total_amount) || 0),
     0
@@ -178,12 +144,12 @@ export function PartyManager() {
         </Card>
       </div>
 
-      {/* Maal Out Section */}
+      {/* Stock Out Section */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Maal Out (Sales to Mills / Parties)</CardTitle>
+              <CardTitle>Stock Out (Sales to Mills / Parties)</CardTitle>
               <CardDescription>
                 Record sales transactions and scrap details
               </CardDescription>
@@ -288,7 +254,22 @@ export function PartyManager() {
           )}
 
           {/* Sales Records */}
-          {isDesktop ? (
+          {salesResource.loading ? (
+            <LoadingState label="Loading sales" className="mt-6" />
+          ) : salesResource.error ? (
+            <ErrorState
+              error={salesResource.error}
+              onRetry={salesResource.refetch}
+              retrying={salesResource.loading}
+              className="mt-6"
+            />
+          ) : sales.length === 0 ? (
+            <EmptyState
+              title="No sales records yet"
+              message="Record a sale to start tracking Stock Out transactions."
+              className="mt-6"
+            />
+          ) : isDesktop ? (
             <div className="overflow-x-auto mt-6">
               <Table>
                 <TableHeader>

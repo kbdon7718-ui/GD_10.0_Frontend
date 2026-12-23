@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Card,
   CardHeader,
@@ -11,21 +11,17 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { toast } from "sonner";
 import { Plus, Trash2, Save } from "lucide-react";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
-import { useSubmitOnce } from "../../utils/useSubmitOnce";
-
-const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+import { addMaalInItems, createMaalIn } from "../../api/maalIn";
+import { listGlobalRates } from "../../api/rates";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 
 export default function MaalInManager() {
-  const API_URL = getApiBaseUrl();
   const today = new Date().toISOString().split("T")[0];
-
-  /* =========================
-        STATE
-  ========================= */
-
-  const [scrapTypes, setScrapTypes] = useState([]);
+  const materialsResource = useApiResource(listGlobalRates);
+  const scrapTypes = materialsResource.data?.materials || [];
 
   const [form, setForm] = useState({
     date: today,
@@ -34,28 +30,10 @@ export default function MaalInManager() {
   });
 
   /* =========================
-        LOAD MASTERS
-  ========================= */
-
-  useEffect(() => {
-    loadScrapTypes();
-  }, []);
-
-  const loadScrapTypes = async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/rates/global`);
-      const data = await res.json();
-      if (data.success) setScrapTypes(data.materials || []);
-    } catch {
-      toast.error("Failed to load scrap types");
-    }
-  };
-
-  /* =========================
         HANDLERS
   ========================= */
 
-  // Manager Maal In is LOCAL only — rates entered manually.
+  // Manager Stock In is LOCAL only — rates entered manually.
 
   const onScrapChange = (idx, key, value) => {
     setForm((prev) => {
@@ -94,93 +72,90 @@ export default function MaalInManager() {
         SUBMIT
   ========================= */
 
-  const [isSubmitting, wrap] = useSubmitOnce();
+  const { mutate: saveMaalIn, loading: isSubmitting } = useApiMutation(
+    async ({ header, items }) => {
+      const result = await createMaalIn(header);
+      await addMaalInItems(result.maal_in.id, items);
+      return result;
+    },
+    {
+      successMessage: "Local Stock In saved",
+      refreshOnSuccess: false,
+    }
+  );
 
-  const handleSubmit = wrap(async () => {
-    if (form.scraps.some((s) => !s.scrap_type_id || !s.weight || !s.rate)) {
-      return toast.error("Fill all scrap rows and rates");
+  const handleSubmit = async () => {
+    if (form.scraps.some((scrap) => !scrap.scrap_type_id || !scrap.weight || !scrap.rate)) {
+      toast.error("Fill all scrap rows and rates");
+      return;
     }
 
+    const items = form.scraps.map((scrap) => {
+      const material = scrapTypes.find(
+        (entry) => String(entry.id) === String(scrap.scrap_type_id)
+      )?.material_type || "";
+      return {
+        material,
+        weight: Number(scrap.weight),
+        rate: Number(scrap.rate),
+        amount: Number(scrap.amount),
+      };
+    });
+
     try {
-      // 1) Create Maal In header (source = local)
-      const headerRes = await fetch(`${API_URL}/api/maalin`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id: COMPANY_ID,
-          godown_id: GODOWN_ID,
+      await saveMaalIn({
+        header: {
           date: form.date,
           supplier_name: "Local",
           source: "local",
           vehicle_number: null,
           notes: form.notes,
           created_by: "manager",
-        }),
+        },
+        items,
       });
-
-      const headerData = await headerRes.json();
-      if (!headerData.success) {
-        toast.error(headerData.error || "Failed to create maal in header");
-        return;
-      }
-
-      const maalId = headerData.maal_in.id;
-
-      // 2) Post items
-      const items = form.scraps.map((s) => {
-        const material = scrapTypes.find((m) => String(m.id) === String(s.scrap_type_id))?.material_type || "";
-        return {
-          material,
-          weight: Number(s.weight),
-          rate: Number(s.rate),
-          amount: Number(s.amount),
-        };
-      });
-
-      const itemsRes = await fetch(`${API_URL}/api/maalin/${maalId}/items`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
-      });
-
-      const itemsData = await itemsRes.json();
-      if (!itemsData.success) {
-        toast.error(itemsData.error || "Failed to save items");
-        return;
-      }
-
-      toast.success("Local Maal In saved");
-
-      // Reset form
       setForm({
         date: today,
         notes: "",
         scraps: [{ scrap_type_id: "", weight: "", rate: 0, amount: 0 }],
       });
-    } catch (err) {
-      console.error(err);
-      toast.error("Server error");
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
-  });
+  };
 
   /* =========================
         UI
   ========================= */
 
-  // Manager Maal In: Local purchases only (Feriwala/Kabadiwala have separate flows)
+  // Manager Stock In: Local purchases only (Feriwala/Kabadiwala have separate flows)
 
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader className="px-4 sm:px-6">
-          <CardTitle className="text-lg">Maal In</CardTitle>
+          <CardTitle className="text-lg">Stock In</CardTitle>
           <CardDescription className="text-sm">
             Purchase entry (Local purchases only)
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-4 px-4 sm:px-6">
-          {/* NOTE: manager UI simplified — only Local purchases allowed here */}
+          {materialsResource.loading ? (
+            <LoadingState label="Loading scrap types" />
+          ) : materialsResource.error ? (
+            <ErrorState
+              error={materialsResource.error}
+              onRetry={materialsResource.refetch}
+              retrying={materialsResource.loading}
+            />
+          ) : scrapTypes.length === 0 ? (
+            <EmptyState
+              title="No scrap types available"
+              message="Add a global material rate before recording Stock In."
+            />
+          ) : (
+            <>
 
           {/* DATE */}
           <div>
@@ -198,9 +173,10 @@ export default function MaalInManager() {
           <Label>Scrap Items</Label>
 
           {form.scraps.map((row, i) => (
-            <div key={i} className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3 items-center p-2 bg-gray-50 rounded-lg sm:bg-transparent sm:p-0">
+            <div key={i} className="grid grid-cols-1 items-center gap-2 rounded-lg bg-muted p-2 sm:grid-cols-5 sm:gap-3 sm:bg-transparent sm:p-0">
               <select
-                className="border p-2 rounded"
+                aria-label={`Scrap item ${i + 1} material`}
+                className="h-9 min-w-0 rounded-md border border-input bg-input-background p-2"
                 value={row.scrap_type_id}
                 onChange={(e) =>
                   onScrapChange(i, "scrap_type_id", e.target.value)
@@ -266,8 +242,10 @@ export default function MaalInManager() {
           </div>
 
           <Button onClick={handleSubmit} className="w-full" disabled={isSubmitting}>
-            <Save className="mr-2" /> {isSubmitting ? 'Saving...' : 'Save Maal In'}
+            <Save className="mr-2" /> {isSubmitting ? 'Saving...' : 'Save Stock In'}
           </Button>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

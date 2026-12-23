@@ -1,10 +1,13 @@
 import * as React from "react";
 
 import { cn } from "./utils";
+import { useAccessibleControl } from "./use-accessible-control";
 
 function Input({ className, type, ...props }) {
+  const accessibleRef = useAccessibleControl(props);
   return (
     <input
+      ref={accessibleRef}
       type={type}
       data-slot="input"
       className={cn(

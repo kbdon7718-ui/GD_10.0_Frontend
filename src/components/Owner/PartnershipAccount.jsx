@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -10,50 +9,36 @@ import { Plus, Download, Pencil, Trash2, Users } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { formatDate } from "../../utils/dateFormat";
 import { useMediaQuery } from "../../utils/useMediaQuery";
+import { useTemporaryLocalPartnership } from "../../utils/temporaryLocalPartnershipContext";
 
 export function PartnershipAccount() {
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const { partners: localPartners, partnerWithdrawals } = useTemporaryLocalPartnership();
   const getMonthlyWithdrawals = (withdrawals) => {
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    
-    return withdrawals.filter((w) => {
-      const withdrawalDate = new Date(w.date);
-      return withdrawalDate >= thirtyDaysAgo;
-    });
+
+    return withdrawals.filter((w) => new Date(w.date) >= thirtyDaysAgo);
   };
 
-  const [partners, setPartners] = useState([
-    {
-      id: "1",
-      name: "Rajesh Kumar",
-      withdrawals: [
-        { amount: 25000, date: "2025-11-06", mode: "UPI" },
-        { amount: 15000, date: "2025-11-01", mode: "Cash" },
-        { amount: 20000, date: "2025-10-28", mode: "UPI" },
-        { amount: 18000, date: "2025-10-25", mode: "Cash" },
-        { amount: 22000, date: "2025-10-20", mode: "UPI" },
-        { amount: 17000, date: "2025-10-15", mode: "Cash" },
-        { amount: 23000, date: "2025-10-10", mode: "UPI" },
-        { amount: 19000, date: "2025-10-05", mode: "Cash" },
-      ],
-      totalWithdrawn: 159000,
-    },
-    {
-      id: "2",
-      name: "Amit Sharma",
-      withdrawals: [
-        { amount: 30000, date: "2025-11-05", mode: "Cash" },
-        { amount: 20000, date: "2025-10-28", mode: "UPI" },
-        { amount: 25000, date: "2025-10-22", mode: "Cash" },
-        { amount: 18000, date: "2025-10-18", mode: "UPI" },
-        { amount: 21000, date: "2025-10-12", mode: "Cash" },
-        { amount: 24000, date: "2025-10-08", mode: "UPI" },
-        { amount: 19000, date: "2025-10-03", mode: "Cash" },
-      ],
-      totalWithdrawn: 157000,
-    },
-  ]);
+  // This view intentionally reflects only current-session partnership changes.
+  // No seeded records or browser persistence are used while the backend endpoint is absent.
+  const partners = localPartners.map((partner) => {
+    const withdrawals = partnerWithdrawals
+      .filter((withdrawal) => withdrawal.partnerId === partner.id)
+      .map((withdrawal) => ({
+        ...withdrawal,
+        mode: withdrawal.paymentMode || withdrawal.mode || "Cash",
+      }));
+    return {
+      ...partner,
+      withdrawals,
+      totalWithdrawn: withdrawals.reduce(
+        (sum, withdrawal) => sum + Number(withdrawal.amount || 0),
+        0
+      ),
+    };
+  });
 
   const totalWithdrawn = partners.reduce((sum, p) => sum + p.totalWithdrawn, 0);
 
@@ -64,6 +49,9 @@ export function PartnershipAccount() {
 
   return (
     <div className="space-y-6">
+      <p className="text-xs text-amber-700 dark:text-amber-300" role="status">
+        Temporary local-only partnership data. Changes reset when the app reloads because no backend endpoint exists yet.
+      </p>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg sm:text-xl font-semibold text-gray-900 dark:text-white mb-1">Partnership Account</h2>
@@ -72,7 +60,7 @@ export function PartnershipAccount() {
         <div className="flex gap-2">
           <Dialog>
             <DialogTrigger asChild>
-              <Button size="sm" className="bg-green-600 hover:bg-green-700">
+              <Button size="sm">
                 <Plus className="w-4 h-4 sm:mr-2" />
                 <span className="hidden sm:inline">Add Partner</span>
               </Button>
@@ -86,7 +74,7 @@ export function PartnershipAccount() {
                   <Label>Partner Name</Label>
                   <Input placeholder="Enter partner name" />
                 </div>
-                <Button className="w-full bg-green-600 hover:bg-green-700">Add Partner</Button>
+                <Button className="w-full">Add Partner</Button>
               </div>
             </DialogContent>
           </Dialog>
@@ -136,7 +124,7 @@ export function PartnershipAccount() {
                   </div>
                   <Dialog>
                     <DialogTrigger asChild>
-                      <Button size="sm" className="bg-green-600 hover:bg-green-700">
+                      <Button size="sm">
                         <Plus className="w-4 h-4 mr-1" />
                         Add Withdrawal
                       </Button>
@@ -166,7 +154,7 @@ export function PartnershipAccount() {
                           <Label>Date</Label>
                           <Input type="date" defaultValue={new Date().toISOString().split("T")[0]} />
                         </div>
-                        <Button className="w-full bg-green-600 hover:bg-green-700">Save Withdrawal</Button>
+                        <Button className="w-full">Save Withdrawal</Button>
                       </div>
                     </DialogContent>
                   </Dialog>

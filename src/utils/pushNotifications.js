@@ -1,4 +1,7 @@
-import axios from 'axios';
+import {
+  getVendorPushPublicKey,
+  subscribeVendorPush,
+} from '../api/vendor';
 
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -9,7 +12,7 @@ function urlBase64ToUint8Array(base64String) {
   return output;
 }
 
-export async function ensurePushSubscription({ apiBase, vendorId }) {
+export async function ensurePushSubscription({ vendorId }) {
   if (typeof window === 'undefined') return { enabled: false, reason: 'no-window' };
   if (!('serviceWorker' in navigator)) return { enabled: false, reason: 'no-service-worker' };
   if (!('PushManager' in window)) return { enabled: false, reason: 'no-push-manager' };
@@ -23,8 +26,7 @@ export async function ensurePushSubscription({ apiBase, vendorId }) {
 
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
-    const resp = await axios.get(`${apiBase || ''}/api/vendor/push/public-key`);
-    const publicKey = resp?.data?.publicKey;
+    const publicKey = await getVendorPushPublicKey();
     if (!publicKey) return { enabled: false, reason: 'missing-vapid-public-key' };
 
     sub = await reg.pushManager.subscribe({
@@ -33,7 +35,7 @@ export async function ensurePushSubscription({ apiBase, vendorId }) {
     });
   }
 
-  await axios.post(`${apiBase || ''}/api/vendor/push/subscribe`, {
+  await subscribeVendorPush({
     vendor_id: vendorId,
     subscription: sub.toJSON ? sub.toJSON() : sub,
   });

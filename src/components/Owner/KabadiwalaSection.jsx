@@ -17,87 +17,47 @@ import {
   TableRow,
 } from "../ui/table";
 import { FileDown } from "lucide-react";
-import { toast } from "sonner";
 import { formatDate } from "../../utils/dateFormat";
 import { useMediaQuery } from "../../utils/useMediaQuery";
 import { ResizableHistoryModal } from "./ResizableHistoryModal";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
+import { getKabadiwalaLedger, listKabadiwalaBalances } from "../../api/kabadiwala";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
+import { useApiResource } from "../../utils/useApiResource";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
-
-/* ================= CONFIG ================= */
-const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
-
-/* ========================================================= */
+import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
 
 export function KabadiwalaSection() {
-  const API_URL = getApiBaseUrl();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const { setRefreshHandler } = usePageRefresh();
-  const [balances, setBalances] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const balancesResource = useApiResource(() =>
+    listKabadiwalaBalances({ date: new Date().toISOString().split("T")[0] })
+  );
+  const ledgerResource = useApiResource(
+    (vendorId) => getKabadiwalaLedger({ vendor_id: vendorId }),
+    { immediate: false }
+  );
+
+  const balances = balancesResource.data?.balances || [];
+  const ledger = ledgerResource.data?.ledger || [];
+  const outstanding = ledgerResource.data?.outstanding || 0;
 
   const [search, setSearch] = useState("");
   const [activeVendor, setActiveVendor] = useState(null);
 
-  const [ledger, setLedger] = useState([]);
-  const [ledgerLoading, setLedgerLoading] = useState(false);
-  const [outstanding, setOutstanding] = useState(0);
-
-  /* ================= LOAD BALANCES ================= */
-  const loadBalances = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(
-        `${API_URL}/api/kabadiwala/balances?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}&date=${new Date()
-          .toISOString()
-          .split("T")[0]}`
-      );
-
-      const data = await res.json();
-      if (data.success) setBalances(data.balances || []);
-      else toast.error(data.error || "Failed to load balances");
-    } catch {
-      toast.error("Server error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /* ================= LOAD LEDGER ================= */
-  const loadLedger = async (vendor) => {
-    try {
-      setLedgerLoading(true);
-      setActiveVendor(vendor);
-
-      const res = await fetch(
-        `${API_URL}/api/kabadiwala/ledger?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}&vendor_id=${vendor.vendor_id}`
-      );
-
-      const data = await res.json();
-
-      if (data.success) {
-        setLedger(data.ledger || []);
-        setOutstanding(data.outstanding || 0);
-      } else {
-        toast.error(data.error || "Failed to load ledger");
-      }
-    } catch {
-      toast.error("Server error");
-    } finally {
-      setLedgerLoading(false);
-    }
+  const loadLedger = (vendor) => {
+    setActiveVendor(vendor);
+    ledgerResource.refetch(vendor.vendor_id).catch(() => {});
   };
 
   useEffect(() => {
-    loadBalances();
-  }, []);
-
-  useEffect(() => {
-    setRefreshHandler(loadBalances);
+    setRefreshHandler(balancesResource.refetch);
     return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [balancesResource.refetch, setRefreshHandler]);
 
   /* ================= SEARCH ================= */
   const filteredVendors = useMemo(() => {
@@ -105,6 +65,14 @@ export function KabadiwalaSection() {
       (b.vendor_name || "").toLowerCase().includes(search.toLowerCase())
     );
   }, [balances, search]);
+  const {
+    paginatedItems: paginatedVendors,
+    paginationProps: vendorsPagination,
+  } = usePaginatedItems(filteredVendors, { resetKey: search });
+  const {
+    paginatedItems: paginatedLedger,
+    paginationProps: ledgerPagination,
+  } = usePaginatedItems(ledger, { resetKey: activeVendor?.vendor_id });
 
   /* ================= EXPORT CSV ================= */
   const exportCSV = () => {
@@ -156,11 +124,22 @@ export function KabadiwalaSection() {
       />
 
       {/* VENDORS */}
-      {loading ? (
-        <p className="text-center text-gray-500">Loading...</p>
+      {balancesResource.loading ? (
+        <LoadingState label="Loading kabadiwala balances" />
+      ) : balancesResource.error ? (
+        <ErrorState
+          error={balancesResource.error}
+          onRetry={balancesResource.refetch}
+          retrying={balancesResource.loading}
+        />
+      ) : filteredVendors.length === 0 ? (
+        <EmptyState
+          title="No kabadiwala records"
+          message={search ? "No kabadiwala matches your search." : "No kabadiwala balances found."}
+        />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {filteredVendors.map((v) => (
+          {paginatedVendors.map((v) => (
             <Card key={v.vendor_id}>
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-3">
@@ -195,6 +174,14 @@ export function KabadiwalaSection() {
           ))}
         </div>
       )}
+      {!balancesResource.loading &&
+        !balancesResource.error &&
+        filteredVendors.length > 0 && (
+          <CollectionPagination
+            {...vendorsPagination}
+            label="Kabadiwala balances"
+          />
+        )}
 
       <ResizableHistoryModal
         isOpen={!!activeVendor}
@@ -216,10 +203,18 @@ export function KabadiwalaSection() {
             </Button>
           </div>
 
-          {ledgerLoading ? (
-            <p className="text-center py-6">Loading…</p>
+          {ledgerResource.loading ? (
+            <LoadingState variant="spinner" label="Loading kabadiwala ledger" />
+          ) : ledgerResource.error ? (
+            <ErrorState
+              error={ledgerResource.error}
+              onRetry={() =>
+                ledgerResource.refetch(activeVendor.vendor_id).catch(() => {})
+              }
+              retrying={ledgerResource.loading}
+            />
           ) : ledger.length === 0 ? (
-            <p className="text-center py-6 text-gray-500">No transactions</p>
+            <EmptyState title="No transactions" message="No ledger transactions were found." />
           ) : isDesktop ? (
             <Table>
               <TableHeader>
@@ -233,11 +228,11 @@ export function KabadiwalaSection() {
               </TableHeader>
 
               <TableBody>
-                {ledger.map((l, i) => (
+                {paginatedLedger.map((l, i) => (
                   <TableRow key={i}>
                     <TableCell>{formatDate(l.date)}</TableCell>
                     <TableCell>
-                      {l.type === "purchase" ? "Maal" : "Payment"}
+                      {l.type === "purchase" ? "Purchase" : "Payment"}
                     </TableCell>
                     <TableCell>
                       <pre className="whitespace-pre-wrap text-sm">
@@ -256,7 +251,7 @@ export function KabadiwalaSection() {
             </Table>
           ) : (
             <div className="space-y-3">
-              {ledger.map((l, i) => (
+              {paginatedLedger.map((l, i) => (
                 <Card key={i} className="border">
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between gap-3">
@@ -265,7 +260,7 @@ export function KabadiwalaSection() {
                           {formatDate(l.date)}
                         </CardTitle>
                         <CardDescription className="text-sm">
-                          {l.type === "purchase" ? "Maal" : "Payment"}
+                          {l.type === "purchase" ? "Purchase" : "Payment"}
                         </CardDescription>
                       </div>
                       <div className="text-right">
@@ -287,6 +282,14 @@ export function KabadiwalaSection() {
               ))}
             </div>
           )}
+          {!ledgerResource.loading &&
+            !ledgerResource.error &&
+            ledger.length > 0 && (
+              <CollectionPagination
+                {...ledgerPagination}
+                label="Kabadiwala ledger history"
+              />
+            )}
 
           <div className="pt-2 text-right font-semibold">
             Final Outstanding: ₹{Number(outstanding).toLocaleString()}

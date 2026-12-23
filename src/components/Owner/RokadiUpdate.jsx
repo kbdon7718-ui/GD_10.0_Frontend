@@ -40,30 +40,68 @@ import { toast } from "sonner";
 import { formatINR } from "../../utils/currencyFormat";
 import { OwnerReadOnlyBadge } from "./OwnerBadge";
 import { ResizableHistoryModal } from "./ResizableHistoryModal";
-import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
-
-const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
+import { LoadingState } from "../ui/loading-state";
+import { ErrorState } from "../ui/error-state";
+import { EmptyState } from "../ui/empty-state";
+import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
+import {
+  addRokadiTransaction,
+  listBankRokadiHistory,
+  listCashRokadiHistory,
+  listRokadiAccounts,
+} from "../../api/rokadi";
 
 export function RokadiUpdate() {
-  const API_URL = getApiBaseUrl();
-  const isDesktop = useMediaQuery("(min-width: 768px)");
   const { setRefreshHandler } = usePageRefresh();
-  const [cashAccounts, setCashAccounts] = useState([]);
-  const [bankAccounts, setBankAccounts] = useState([]);
-  const [totalRokadi, setTotalRokadi] = useState(0);
+
+  const {
+    data: accountsResult,
+    loading,
+    error,
+    refetch: loadRokadi,
+  } = useApiResource(listRokadiAccounts);
+  const {
+    data: cashHistoryResult,
+    loading: cashLoading,
+    error: cashError,
+    refetch: loadCashHistory,
+  } = useApiResource(listCashRokadiHistory, { immediate: false });
+  const {
+    data: bankHistoryResult,
+    loading: bankLoading,
+    error: bankError,
+    refetch: loadBankHistory,
+  } = useApiResource(listBankRokadiHistory, { immediate: false });
+
+  const accounts = accountsResult?.accounts || [];
+  const cashAccounts = accounts.filter((account) => account.account_type === "cash");
+  const bankAccounts = accounts.filter((account) => account.account_type === "bank");
+  const cashTransactions = cashHistoryResult?.transactions || [];
+  const bankTransactions = bankHistoryResult?.transactions || [];
 
   const [cashHistoryOpen, setCashHistoryOpen] = useState(false);
-const [cashTransactions, setCashTransactions] = useState([]);
-const [cashLoading, setCashLoading] = useState(false);
-
   const [bankHistoryOpen, setBankHistoryOpen] = useState(false);
-  const [bankTransactions, setBankTransactions] = useState([]);
-  const [bankLoading, setBankLoading] = useState(false);
-
-  const [loading, setLoading] = useState(false);
+  const {
+    paginatedItems: paginatedCashAccounts,
+    paginationProps: cashAccountsPagination,
+  } = usePaginatedItems(cashAccounts);
+  const {
+    paginatedItems: paginatedBankAccounts,
+    paginationProps: bankAccountsPagination,
+  } = usePaginatedItems(bankAccounts);
+  const {
+    paginatedItems: paginatedCashTransactions,
+    paginationProps: cashTransactionsPagination,
+  } = usePaginatedItems(cashTransactions, { resetKey: cashHistoryOpen });
+  const {
+    paginatedItems: paginatedBankTransactions,
+    paginationProps: bankTransactionsPagination,
+  } = usePaginatedItems(bankTransactions, { resetKey: bankHistoryOpen });
 
   /* ================= ADD CASH CREDIT ================= */
   const [addOpen, setAddOpen] = useState(false);
@@ -74,123 +112,42 @@ const [cashLoading, setCashLoading] = useState(false);
     note: "",
   });
 
-  /* ================= LOAD ROKADI ================= */
-  const loadRokadi = async () => {
-    try {
-      setLoading(true);
-
-      const res = await fetch(
-        `${API_URL}/api/rokadi/accounts?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error);
-
-      const accounts = data.accounts || [];
-
-      const cash = accounts.filter(a => a.account_type === "cash");
-      const banks = accounts.filter(a => a.account_type === "bank");
-
-      setCashAccounts(cash);
-      setBankAccounts(banks);
-
-      const cashTotal = cash.reduce((s, a) => s + Number(a.balance || 0), 0);
-      const bankTotal = banks.reduce((s, b) => s + Number(b.balance || 0), 0);
-
-      setTotalRokadi(cashTotal + bankTotal);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to load Rokadi");
-    } finally {
-      setLoading(false);
+  const { mutate: addCash, loading: addingCash } = useApiMutation(
+    addRokadiTransaction,
+    {
+      successMessage: "Cash added successfully",
+      onSuccess: () => {
+        setAddOpen(false);
+        setAddForm({
+          account_id: "",
+          amount: "",
+          date: new Date().toISOString().split("T")[0],
+          note: "",
+        });
+      },
     }
-  };
+  );
 
   useEffect(() => {
-    loadRokadi();
-  }, []);
-
-  useEffect(() => {
-    setRefreshHandler(loadRokadi);
+    const refreshRokadi = () => loadRokadi().catch(() => {});
+    setRefreshHandler(refreshRokadi);
     return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadRokadi, setRefreshHandler]);
 
-  /* ================= ADD CASH ================= */
-  const submitAddCash = async () => {
+  const submitAddCash = () => {
     if (!addForm.account_id || !addForm.amount) {
       toast.error("Select account & amount");
       return;
     }
 
-    try {
-      const res = await fetch(`${API_URL}/api/rokadi/add`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id: COMPANY_ID,
-          godown_id: GODOWN_ID,
-          account_id: addForm.account_id,
-          type: "credit",
-          amount: Number(addForm.amount),
-          category: "manual_cash",
-          reference: addForm.note,
-          date: addForm.date,
-        }),
-      });
-
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error);
-
-      toast.success("Cash added successfully");
-      setAddOpen(false);
-      setAddForm({
-        account_id: "",
-        amount: "",
-        date: new Date().toISOString().split("T")[0],
-        note: "",
-      });
-      loadRokadi();
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to add cash");
-    }
-  };
-
-const loadCashHistory = async () => {
-  try {
-    setCashLoading(true);
-    const res = await fetch(
-      `${API_URL}/api/rokadi/history/cash?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-    );
-    const data = await res.json();
-
-    if (!data.success) throw new Error(data.error);
-    setCashTransactions(data.transactions || []);
-  } catch (err) {
-    console.error(err);
-    toast.error("Failed to load cash history");
-  } finally {
-    setCashLoading(false);
-  }
-};
-
-
-  /* ================= BANK HISTORY ================= */
-  const loadBankHistory = async () => {
-    try {
-      setBankLoading(true);
-      const res = await fetch(
-        `${API_URL}/api/rokadi/history/bank?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error);
-      setBankTransactions(data.transactions || []);
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to load bank history");
-    } finally {
-      setBankLoading(false);
-    }
+    addCash({
+      account_id: addForm.account_id,
+      type: "credit",
+      amount: Number(addForm.amount),
+      category: "manual_cash",
+      reference: addForm.note,
+      date: addForm.date,
+    }).catch(() => {});
   };
 
   // ================= EXPORT TO CSV (COMMON) =================
@@ -228,6 +185,14 @@ const exportToCSV = (rows, filename) => {
 
   const cashTotal = cashAccounts.reduce((s, a) => s + Number(a.balance || 0), 0);
   const bankTotal = bankAccounts.reduce((s, a) => s + Number(a.balance || 0), 0);
+  const totalRokadi = cashTotal + bankTotal;
+
+  if (loading) {
+    return <LoadingState label="Loading cash book accounts" />;
+  }
+  if (error) {
+    return <ErrorState error={error} onRetry={loadRokadi} retrying={loading} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -235,8 +200,8 @@ const exportToCSV = (rows, filename) => {
       {/* HEADER */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">Rokadi Update</h2>
-          <p className="text-sm text-gray-500">Cash & bank position</p>
+          <h2 className="text-lg font-semibold text-foreground">Cash Book</h2>
+          <p className="text-sm text-muted-foreground">Cash & bank position</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <OwnerReadOnlyBadge />
@@ -247,13 +212,13 @@ const exportToCSV = (rows, filename) => {
       <Card className="border-2 border-green-200 bg-green-50">
         <CardHeader className="flex flex-row justify-between items-center pb-2">
           <div>
-            <CardTitle className="text-green-700 text-base sm:text-lg">Total Rokadi</CardTitle>
+            <CardTitle className="text-primary text-base sm:text-lg">Total Cash</CardTitle>
             <CardDescription className="text-xs sm:text-sm">Cash + Bank</CardDescription>
           </div>
-          <Wallet className="w-6 h-6 sm:w-8 sm:h-8 text-green-700" />
+          <Wallet className="w-6 h-6 sm:w-8 sm:h-8 text-primary" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl sm:text-3xl font-bold text-green-700">
+          <div className="text-2xl sm:text-3xl font-bold text-primary">
             {formatINR(totalRokadi)}
           </div>
         </CardContent>
@@ -282,7 +247,7 @@ const exportToCSV = (rows, filename) => {
                   size="sm"
                   onClick={() => {
                     setCashHistoryOpen(true);
-                    loadCashHistory();
+                    loadCashHistory().catch(() => {});
                   }}
                 >
                   History
@@ -311,15 +276,22 @@ const exportToCSV = (rows, filename) => {
                     </div>
 
                     {cashLoading ? (
-                      <p className="text-center py-6">Loading…</p>
+                      <LoadingState variant="spinner" label="Loading cash history" />
+                    ) : cashError ? (
+                      <ErrorState
+                        error={cashError}
+                        onRetry={() => loadCashHistory().catch(() => {})}
+                        retrying={cashLoading}
+                      />
                     ) : cashTransactions.length === 0 ? (
-                      <p className="text-center py-6 text-gray-500">
-                        No transactions
-                      </p>
+                      <EmptyState
+                        title="No cash transactions"
+                        message="Cash transaction history will appear here."
+                      />
                     ) : (
                       <div className="overflow-hidden rounded-md border">
                         <div className="divide-y">
-                          {cashTransactions.map((t) => {
+                          {paginatedCashTransactions.map((t) => {
                             const particulars = t.reference || t.category || "—";
                             const isDebit = t.type === "debit";
                             const amount = Number(t.amount || 0);
@@ -355,6 +327,14 @@ const exportToCSV = (rows, filename) => {
                         </div>
                       </div>
                     )}
+                    {!cashLoading &&
+                      !cashError &&
+                      cashTransactions.length > 0 && (
+                        <CollectionPagination
+                          {...cashTransactionsPagination}
+                          label="Cash transaction history"
+                        />
+                      )}
                   </div>
                 </ResizableHistoryModal>
               </>
@@ -432,7 +412,9 @@ const exportToCSV = (rows, filename) => {
                 <Button variant="outline" onClick={() => setAddOpen(false)}>
                   Cancel
                 </Button>
-                <Button onClick={submitAddCash}>Add Cash</Button>
+                <Button onClick={submitAddCash} disabled={addingCash}>
+                {addingCash ? "Adding..." : "Add Cash"}
+              </Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
@@ -441,23 +423,37 @@ const exportToCSV = (rows, filename) => {
 
         <CardContent>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {cashAccounts.map(a => {
-              const amount = Number(a.balance);
-              const amountColor = amount >= 0 ? "text-green-700" : "text-red-600";
-              return (
-                <Card key={a.id}>
-                  <CardHeader>
-                    <CardTitle className="text-sm">{a.account_name}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className={`text-2xl font-semibold ${amountColor}`}>
-                      {formatINR(amount)}
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
+            {cashAccounts.length === 0 ? (
+              <EmptyState
+                className="sm:col-span-2 lg:col-span-3"
+                title="No cash accounts"
+                message="Cash accounts will appear here when available."
+              />
+            ) : (
+              paginatedCashAccounts.map(a => {
+                const amount = Number(a.balance);
+                const amountColor = amount >= 0 ? "text-primary" : "text-red-600";
+                return (
+                  <Card key={a.id}>
+                    <CardHeader>
+                      <CardTitle className="text-sm">{a.account_name}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className={`text-2xl font-semibold ${amountColor}`}>
+                        {formatINR(amount)}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            )}
           </div>
+          {cashAccounts.length > 0 && (
+            <CollectionPagination
+              {...cashAccountsPagination}
+              label="Cash accounts"
+            />
+          )}
         </CardContent>
       </Card>
 
@@ -483,7 +479,7 @@ const exportToCSV = (rows, filename) => {
                 size="sm"
                 onClick={() => {
                   setBankHistoryOpen(true);
-                  loadBankHistory();
+                  loadBankHistory().catch(() => {});
                 }}
               >
                 History
@@ -512,15 +508,22 @@ const exportToCSV = (rows, filename) => {
                   </div>
 
                   {bankLoading ? (
-                    <p className="text-center py-6">Loading…</p>
+                    <LoadingState variant="spinner" label="Loading bank history" />
+                  ) : bankError ? (
+                    <ErrorState
+                      error={bankError}
+                      onRetry={() => loadBankHistory().catch(() => {})}
+                      retrying={bankLoading}
+                    />
                   ) : bankTransactions.length === 0 ? (
-                    <p className="text-center py-6 text-gray-500">
-                      No transactions
-                    </p>
+                    <EmptyState
+                      title="No bank transactions"
+                      message="Bank transaction history will appear here."
+                    />
                   ) : (
                     <div className="overflow-hidden rounded-md border">
                       <div className="divide-y">
-                        {bankTransactions.map((t) => {
+                        {paginatedBankTransactions.map((t) => {
                           const particulars = t.reference || t.category || "—";
                           const isDebit = t.type === "debit";
                           const amount = Number(t.amount || 0);
@@ -556,6 +559,14 @@ const exportToCSV = (rows, filename) => {
                       </div>
                     </div>
                   )}
+                  {!bankLoading &&
+                    !bankError &&
+                    bankTransactions.length > 0 && (
+                      <CollectionPagination
+                        {...bankTransactionsPagination}
+                        label="Bank transaction history"
+                      />
+                    )}
                 </div>
               </ResizableHistoryModal>
             </>
@@ -564,11 +575,14 @@ const exportToCSV = (rows, filename) => {
 
         <CardContent>
           {bankAccounts.length === 0 ? (
-            <p className="text-gray-500">No bank accounts</p>
+            <EmptyState
+              title="No bank accounts"
+              message="Bank accounts will appear here when available."
+            />
           ) : (
-            bankAccounts.map(b => {
+            paginatedBankAccounts.map(b => {
               const amount = Number(b.balance);
-              const amountColor = amount >= 0 ? "text-green-700" : "text-red-600";
+              const amountColor = amount >= 0 ? "text-primary" : "text-red-600";
               return (
                 <div
                   key={b.id}
@@ -587,12 +601,14 @@ const exportToCSV = (rows, filename) => {
               );
             })
           )}
+          {bankAccounts.length > 0 && (
+            <CollectionPagination
+              {...bankAccountsPagination}
+              label="Bank accounts"
+            />
+          )}
         </CardContent>
       </Card>
-
-      {loading && (
-        <p className="text-center text-gray-500">Updating…</p>
-      )}
     </div>
   );
 }

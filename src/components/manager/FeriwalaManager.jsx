@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Card,
   CardContent,
@@ -11,18 +11,28 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { toast } from "sonner";
 import { Plus, Trash2, Save, X, IndianRupee } from "lucide-react";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
-import { useSubmitOnce } from "../../utils/useSubmitOnce";
+import { createExpense } from "../../api/expenses";
+import {
+  addFeriwalaPurchase,
+  recordFeriwalaWithdrawal,
+} from "../../api/feriwala";
+import { listGlobalRates, listVendorsWithRates } from "../../api/rates";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
 
 
 export function FeriwalaManager() {
-  const API_URL = getApiBaseUrl();
   const [activeForm, setActiveForm] = useState("purchase");
   const { setRefreshHandler } = usePageRefresh();
-
-  const [vendors, setVendors] = useState([]);
-  const [scrapTypes, setScrapTypes] = useState([]);
+  const vendorsResource = useApiResource(listVendorsWithRates);
+  const materialsResource = useApiResource(listGlobalRates);
+  const vendors = (vendorsResource.data?.vendors || []).filter(
+    (vendor) => vendor.type === "feriwala"
+  );
+  const scrapTypes = materialsResource.data?.materials || [];
 
   // PURCHASE FORM
   const [formData, setFormData] = useState({
@@ -40,49 +50,17 @@ export function FeriwalaManager() {
     note: "",
   });
 
-  const company_id = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-  const godown_id = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
   const account_id = "11a59a0a-bd93-41f3-bb45-ce0470a280c1";
 
   useEffect(() => {
-    loadVendors();
-    loadMaterials();
-  }, []);
-
-  useEffect(() => {
     setRefreshHandler(() => {
-      loadVendors();
-      loadMaterials();
+      vendorsResource.refetch();
+      materialsResource.refetch();
     });
-
     return () => setRefreshHandler(null);
+    // The page refresh registration intentionally follows the stable refetch callbacks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  /* ================================
-    LOAD DATA
-  ================================ */
-
-  const loadVendors = async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/rates/vendors-with-rates`);
-      const data = await res.json();
-      if (data.success)
-        setVendors(data.vendors.filter((v) => v.type === "feriwala"));
-    } catch (err) {
-      toast.error("Failed to load vendors");
-    }
-  };
-
-  const loadMaterials = async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/rates/global`);
-      const data = await res.json();
-      if (data.success) setScrapTypes(data.materials);
-    } catch (err) {
-      toast.error("Failed to load scrap types");
-    }
-  };
 
   /* ================================
     PURCHASE FORM HANDLERS
@@ -181,9 +159,42 @@ export function FeriwalaManager() {
     SUBMIT PURCHASE
   ================================ */
 
-  const [isSubmitting, wrap] = useSubmitOnce();
+  const { mutate: savePurchase, loading: purchaseLoading } = useApiMutation(
+    addFeriwalaPurchase,
+    {
+      successMessage: "Feriwala purchase added!",
+      refreshOnSuccess: false,
+    }
+  );
+  const { mutate: saveWithdrawal, loading: withdrawalLoading } = useApiMutation(
+    async (payload) => {
+      const result = await recordFeriwalaWithdrawal(payload);
+      const vendor = vendors.find((item) => item.vendor_id === payload.vendor_id);
+      try {
+        await createExpense({
+          date: payload.date,
+          category: "Feriwala",
+          description: payload.note || "",
+          amount: payload.amount,
+          payment_mode: payload.mode === "bank" ? "Bank" : "Cash",
+          paid_to: vendor?.vendor_name || "",
+          labour_id: null,
+          vendor_id: payload.vendor_id,
+          vendor_type: "feriwala",
+        });
+      } catch (_error) {
+        toast.error("Withdrawal saved, but expense entry failed");
+      }
+      return result;
+    },
+    {
+      successMessage: "Withdrawal recorded!",
+      refreshOnSuccess: false,
+    }
+  );
+  const isSubmitting = purchaseLoading || withdrawalLoading;
 
-  const handleSubmit = wrap(async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!formData.vendor_id) {
@@ -191,11 +202,11 @@ export function FeriwalaManager() {
       return;
     }
 
-    const invalidRow = formData.scraps.some((s) => {
-      const hasWeight = String(s.weight || "").trim() !== "";
-      const hasExistingMaterial = !s.isNew && String(s.material || "").trim() !== "";
-      const hasNewMaterialName = s.isNew && String(s.material_name || "").trim() !== "";
-      const hasRateForNew = !s.isNew || String(s.rate || "").trim() !== "";
+    const invalidRow = formData.scraps.some((scrap) => {
+      const hasWeight = String(scrap.weight || "").trim() !== "";
+      const hasExistingMaterial = !scrap.isNew && String(scrap.material || "").trim() !== "";
+      const hasNewMaterialName = scrap.isNew && String(scrap.material_name || "").trim() !== "";
+      const hasRateForNew = !scrap.isNew || String(scrap.rate || "").trim() !== "";
       return !hasWeight || (!hasExistingMaterial && !hasNewMaterialName) || !hasRateForNew;
     });
 
@@ -205,32 +216,23 @@ export function FeriwalaManager() {
     }
 
     try {
-      const res = await fetch(`${API_URL}/api/feriwala/add`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id,
-          godown_id,
-          vendor_id: formData.vendor_id,
-          scraps: formData.scraps.map((s) => ({
-            scrap_type_id: s.isNew ? undefined : s.material,
-            material: s.isNew ? s.material_name : undefined,
-            weight: Number(s.weight),
-            rate: s.rate !== undefined && s.rate !== null && s.rate !== '' ? Number(s.rate) : undefined,
-          })),
-          account_id,
-        }),
+      await savePurchase({
+        vendor_id: formData.vendor_id,
+        scraps: formData.scraps.map((scrap) => ({
+          scrap_type_id: scrap.isNew ? undefined : scrap.material,
+          material: scrap.isNew ? scrap.material_name : undefined,
+          weight: Number(scrap.weight),
+          rate: scrap.rate !== undefined && scrap.rate !== null && scrap.rate !== ""
+            ? Number(scrap.rate)
+            : undefined,
+        })),
+        account_id,
       });
-
-      const data = await res.json();
-      if (data.success) {
-        toast.success("Feriwala purchase added!");
-        resetForm();
-      } else toast.error(data.error);
-    } catch (err) {
-      toast.error("Server error");
+      resetForm();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
-  });
+  };
 
   /* ================================
     WITHDRAWAL FORM HANDLERS
@@ -240,7 +242,7 @@ export function FeriwalaManager() {
     setWithdrawForm({ ...withdrawForm, [key]: value });
   };
 
-  const submitWithdrawal = wrap(async (e) => {
+  const submitWithdrawal = async (e) => {
     e.preventDefault();
 
     if (!withdrawForm.vendor_id || !withdrawForm.amount) {
@@ -249,54 +251,18 @@ export function FeriwalaManager() {
     }
 
     try {
-      const res = await fetch(`${API_URL}/api/feriwala/withdrawal`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id,
-          godown_id,
-          vendor_id: withdrawForm.vendor_id,
-          amount: Number(withdrawForm.amount),
-          date: withdrawForm.date,
-          mode: withdrawForm.mode,
-          note: withdrawForm.note,
-        }),
+      await saveWithdrawal({
+        vendor_id: withdrawForm.vendor_id,
+        amount: Number(withdrawForm.amount),
+        date: withdrawForm.date,
+        mode: withdrawForm.mode,
+        note: withdrawForm.note,
       });
-
-      const data = await res.json();
-
-      if (data.success) {
-        toast.success("Withdrawal recorded!");
-
-        const vendor = vendors.find((v) => v.vendor_id === withdrawForm.vendor_id);
-        try {
-          await fetch(`${API_URL}/api/expenses`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              company_id,
-              godown_id,
-              date: withdrawForm.date,
-              category: "Feriwala",
-              description: withdrawForm.note || "",
-              amount: Number(withdrawForm.amount),
-              payment_mode: withdrawForm.mode === "bank" ? "Bank" : "Cash",
-              paid_to: vendor?.vendor_name || "",
-              labour_id: null,
-              vendor_id: withdrawForm.vendor_id,
-              vendor_type: "feriwala",
-            }),
-          });
-        } catch {
-          toast.error("Withdrawal saved, but expense entry failed");
-        }
-
-        resetWithdrawalForm();
-      } else toast.error(data.error);
-    } catch (err) {
-      toast.error("Server error");
+      resetWithdrawalForm();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
-  });
+  };
 
   /* ================================
       RETURN UI
@@ -305,7 +271,23 @@ export function FeriwalaManager() {
   return (
     <div className="space-y-6">
 
-      {activeForm === "purchase" ? (
+      {vendorsResource.loading || materialsResource.loading ? (
+        <LoadingState label="Loading feriwala details" />
+      ) : vendorsResource.error || materialsResource.error ? (
+        <ErrorState
+          error={vendorsResource.error || materialsResource.error}
+          onRetry={() => Promise.all([
+            vendorsResource.refetch(),
+            materialsResource.refetch(),
+          ])}
+          retrying={vendorsResource.loading || materialsResource.loading}
+        />
+      ) : vendors.length === 0 ? (
+        <EmptyState
+          title="No feriwala vendors available"
+          message="Add a feriwala vendor before recording purchases or withdrawals."
+        />
+      ) : activeForm === "purchase" ? (
         <Card>
           <CardHeader className="px-4 sm:px-6">
             <div className="flex justify-between items-center">
@@ -346,7 +328,7 @@ export function FeriwalaManager() {
               {/* SCRAPS */}
               <Label>Scrap Items</Label>
               {formData.scraps.map((row, i) => (
-                <div key={i} className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-center">
+                <div key={i} className="manager-scrap-row grid gap-2 items-center">
                   <div className="space-y-1">
                     <select
                       className="border p-2 rounded w-full"
@@ -407,7 +389,7 @@ export function FeriwalaManager() {
                 <Plus /> Add More
               </Button>
 
-              <div className="flex gap-2 mt-4">
+              <div className="manager-form-actions mt-4">
                 <Button type="submit" disabled={isSubmitting}>
                   <Save /> {isSubmitting ? 'Saving...' : 'Save Purchase'}
                 </Button>

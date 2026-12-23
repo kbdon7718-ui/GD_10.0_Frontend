@@ -12,141 +12,110 @@ import { Calendar as CalendarComponent } from "../ui/calendar";
 
 import { Calendar } from "lucide-react";
 import { formatDate } from "../../utils/dateFormat";
-import { toast } from "sonner";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
+import { listFeriwalaPurchases } from "../../api/feriwala";
+import { listKabadiwalaOwnerEntries } from "../../api/kabadiwala";
+import { getMaalIn, listMaalIn } from "../../api/maalIn";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
+import { useApiResource } from "../../utils/useApiResource";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
+import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
+
+async function loadMaalInData(filterDate) {
+  const data = await listMaalIn({ date: filterDate });
+  const allItemRows = [];
+
+  for (const entry of data.maal_in || []) {
+    const detail = await getMaalIn(entry.id);
+    for (const item of detail.items || []) {
+      allItemRows.push({
+        id: item.id,
+        date: entry.date,
+        material: item.material,
+        weight: item.weight,
+        rate: item.rate,
+        amount: item.amount,
+        supplier: entry.supplier_name,
+        source: entry.source || "local",
+      });
+    }
+  }
+
+  try {
+    const feriwala = await listFeriwalaPurchases();
+    for (const record of feriwala.records || []) {
+      for (const item of record.scraps || []) {
+        allItemRows.push({
+          id: `${record.id}-${item.material}`,
+          date: record.date,
+          material: item.material_name || item.material,
+          weight: item.weight,
+          rate: item.rate,
+          amount: item.amount,
+          supplier: record.vendor_name || "Feriwala",
+          source: "feriwala",
+        });
+      }
+    }
+  } catch (_error) {
+    // Preserve the owner view when this optional source is unavailable.
+  }
+
+  try {
+    const kabadiwala = await listKabadiwalaOwnerEntries();
+    for (const item of kabadiwala.entries || []) {
+      allItemRows.push({
+        id: `${item.kabadi_name || item.vendor_name}-${item.material}-${item.date}`,
+        date: item.date,
+        material: item.material,
+        weight: item.weight,
+        rate: item.rate,
+        amount: item.amount,
+        supplier: item.kabadi_name || item.vendor_name,
+        source: "kabadiwala",
+      });
+    }
+  } catch (_error) {
+    // Preserve the owner view when this optional source is unavailable.
+  }
+
+  allItemRows.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return {
+    rows: allItemRows,
+    summary: {
+      totalWeight: allItemRows.reduce((sum, item) => sum + Number(item.weight || 0), 0),
+      totalAmount: allItemRows.reduce((sum, item) => sum + Number(item.amount || 0), 0),
+    },
+  };
+}
 
 export default function MaalIn() {
-  const API_URL = getApiBaseUrl();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const { setRefreshHandler } = usePageRefresh();
-  const [maalIn, setMaalIn] = useState([]);
-  const [summary, setSummary] = useState({
-    totalWeight: 0,
-    totalAmount: 0,
-  });
   const [searchQuery, setSearchQuery] = useState("");
   const [searchScope, setSearchScope] = useState("all");
-
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [filterDate, setFilterDate] = useState(
     new Date().toISOString().split("T")[0]
   );
-
-  const company_id = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-  const godown_id = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
-
-  /* ======================================================
-        FETCH FROM BACKEND (REAL DATA)
-  ====================================================== */
-  const fetchMaalIn = async () => {
-    try {
-      // 1) Maal In (local + any header-based entries)
-      const res = await fetch(
-        `${API_URL}/api/maalin/list?company_id=${company_id}&godown_id=${godown_id}&date=${filterDate}`
-      );
-      const data = await res.json();
-      if (!data.success) {
-        toast.error("Failed to fetch Maal In");
-        return;
-      }
-
-      let allItemRows = [];
-
-      // expand maal_in headers
-      for (let entry of data.maal_in) {
-        const resp = await fetch(`${API_URL}/api/maalin/${entry.id}`);
-        const detail = await resp.json();
-        if (detail.success) {
-          detail.items.forEach((it) => {
-            allItemRows.push({
-              id: it.id,
-              date: entry.date,
-              material: it.material,
-              weight: it.weight,
-              rate: it.rate,
-              amount: it.amount,
-              supplier: entry.supplier_name,
-              source: entry.source || "local",
-            });
-          });
-        }
-      }
-
-      // 2) Feriwala records (owner-facing list)
-      try {
-        const ferRes = await fetch(`${API_URL}/api/feriwala/list?company_id=${company_id}&godown_id=${godown_id}`);
-        const fer = await ferRes.json();
-        if (fer.success && Array.isArray(fer.records)) {
-          for (const r of fer.records) {
-            if (Array.isArray(r.scraps)) {
-              r.scraps.forEach((it) => {
-                allItemRows.push({
-                  id: `${r.id}-${it.material}`,
-                  date: r.date,
-                  material: it.material_name || it.material,
-                  weight: it.weight,
-                  rate: it.rate,
-                  amount: it.amount,
-                  supplier: r.vendor_name || "Feriwala",
-                  source: "feriwala",
-                });
-              });
-            }
-          }
-        }
-      } catch (e) {
-        // continue — feriwala may be unavailable
-      }
-
-      // 3) Kabadiwala entries (owner ledger)
-      try {
-        const kabRes = await fetch(`${API_URL}/api/kabadiwala/owner-list?company_id=${company_id}&godown_id=${godown_id}`);
-        const kab = await kabRes.json();
-        if (kab.success && Array.isArray(kab.entries)) {
-          kab.entries.forEach((it) => {
-            allItemRows.push({
-              id: `${it.kabadi_name || it.vendor_name}-${it.material}-${it.date}`,
-              date: it.date,
-              material: it.material,
-              weight: it.weight,
-              rate: it.rate,
-              amount: it.amount,
-              supplier: it.kabadi_name || it.vendor_name,
-              source: "kabadiwala",
-            });
-          });
-        }
-      } catch (e) {
-        // continue
-      }
-
-      // sort by date desc (today first)
-      allItemRows.sort((a, b) => new Date(b.date) - new Date(a.date));
-      setMaalIn(allItemRows);
-
-      // SUMMARY
-      const totalWeight = allItemRows.reduce((s, i) => s + Number(i.weight || 0), 0);
-      const totalAmount = allItemRows.reduce((s, i) => s + Number(i.amount || 0), 0);
-      setSummary({ totalWeight, totalAmount });
-    } catch (err) {
-      console.error(err);
-      toast.error("Error loading Maal In");
-    }
+  const maalInResource = useApiResource(() => loadMaalInData(filterDate), {
+    deps: [filterDate],
+  });
+  const maalIn = maalInResource.data?.rows || [];
+  const summary = maalInResource.data?.summary || {
+    totalWeight: 0,
+    totalAmount: 0,
   };
 
   useEffect(() => {
-    fetchMaalIn();
-    // NOTE: fetchMaalIn is declared inline and intentionally not added to deps to avoid re-creating the function and re-fetching unnecessarily.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDate]);
-
-  useEffect(() => {
-    setRefreshHandler(fetchMaalIn);
+    setRefreshHandler(maalInResource.refetch);
     return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDate]);
+  }, [maalInResource.refetch, setRefreshHandler]);
 
   const handleDateSelect = (date) => {
     if (date) {
@@ -177,6 +146,12 @@ export default function MaalIn() {
       date.includes(normalizedQuery)
     );
   });
+  const {
+    paginatedItems: paginatedMaalIn,
+    paginationProps: maalInPagination,
+  } = usePaginatedItems(filteredMaalIn, {
+    resetKey: `${filterDate}|${searchScope}|${normalizedQuery}`,
+  });
 
   const displaySummary = normalizedQuery
     ? {
@@ -194,7 +169,7 @@ export default function MaalIn() {
   const groupedEntries = useMemo(() => {
     const byKey = new Map();
 
-    for (const row of filteredMaalIn) {
+    for (const row of paginatedMaalIn) {
       const dateKey = String(row.date || "").slice(0, 10);
       const vendorName = row.supplier || "—";
       const vendorType = row.source || "—";
@@ -221,7 +196,7 @@ export default function MaalIn() {
     return Array.from(byKey.values()).sort(
       (a, b) => new Date(b.date) - new Date(a.date)
     );
-  }, [filteredMaalIn]);
+  }, [paginatedMaalIn]);
 
   return (
     <div className="space-y-6">
@@ -229,10 +204,10 @@ export default function MaalIn() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           {/*   <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-            Maal In Records
+            Stock In Records
           </h2>
         } <p className="text-sm text-gray-500 dark:text-gray-400">
-            Read-only view of all Maal In entries
+            Read-only view of all Stock In entries
           </p>*/}
         </div>
 
@@ -269,6 +244,7 @@ export default function MaalIn() {
       <div className="mt-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
+            aria-label="Search Stock In records"
             type="search"
             placeholder="Search vendor / type / date / material..."
             value={searchQuery}
@@ -277,6 +253,7 @@ export default function MaalIn() {
           />
 
           <select
+            aria-label="Search field"
             value={searchScope}
             onChange={(e) => setSearchScope(e.target.value)}
             className="h-9 w-full sm:w-auto rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -316,12 +293,23 @@ export default function MaalIn() {
       {/* TABLE */}
       <Card>
         <CardHeader>
-          <CardTitle>Maal In Details</CardTitle>
+          <CardTitle>Stock In Details</CardTitle>
         </CardHeader>
 
         <CardContent>
-          {groupedEntries.length === 0 ? (
-            <p className="text-sm text-gray-500 py-6 text-center">No records found</p>
+          {maalInResource.loading ? (
+            <LoadingState label="Loading Stock In records" />
+          ) : maalInResource.error ? (
+            <ErrorState
+              error={maalInResource.error}
+              onRetry={maalInResource.refetch}
+              retrying={maalInResource.loading}
+            />
+          ) : groupedEntries.length === 0 ? (
+            <EmptyState
+              title="No records found"
+              message={normalizedQuery ? "No Stock In records match your search." : "No Stock In records were found for this date."}
+            />
           ) : (
             <div className="space-y-3">
               {groupedEntries.map((g) => (
@@ -348,7 +336,7 @@ export default function MaalIn() {
                     </div>
 
                     <div className="rounded-md border overflow-hidden">
-                      <div className="grid grid-cols-4 gap-2 px-3 py-2 text-xs text-gray-500 dark:text-gray-400 bg-background">
+                      <div className="maal-detail-head grid grid-cols-4 gap-2 px-3 py-2 text-xs text-gray-500 dark:text-gray-400 bg-background">
                         <div className="truncate">Scrap</div>
                         <div className="text-right">Weight</div>
                         <div className="text-right">Rate</div>
@@ -356,15 +344,15 @@ export default function MaalIn() {
                       </div>
                       <div className="divide-y">
                         {g.items.map((m, idx) => (
-                          <div key={`${m.id}-${idx}`} className="grid grid-cols-4 gap-2 px-3 py-2 text-sm">
-                            <div className="truncate text-gray-900 dark:text-white">{m.material}</div>
-                            <div className="text-right tabular-nums text-gray-900 dark:text-white">
+                          <div key={`${m.id}-${idx}`} className="maal-detail-row grid grid-cols-4 gap-2 px-3 py-2 text-sm">
+                            <div className="maal-detail-material mobile-safe-text text-gray-900 dark:text-white">{m.material}</div>
+                            <div className="maal-detail-value text-right tabular-nums text-gray-900 dark:text-white" data-label="Weight">
                               {Number(m.weight || 0)}
                             </div>
-                            <div className="text-right tabular-nums text-gray-900 dark:text-white">
+                            <div className="maal-detail-value text-right tabular-nums text-gray-900 dark:text-white" data-label="Rate">
                               ₹{Number(m.rate || 0)}
                             </div>
-                            <div className="text-right tabular-nums font-medium text-green-600">
+                            <div className="maal-detail-value text-right tabular-nums font-medium text-green-600" data-label="Amount">
                               ₹{Number(m.amount || 0).toLocaleString()}
                             </div>
                           </div>
@@ -375,6 +363,10 @@ export default function MaalIn() {
                   </CardContent>
                 </Card>
               ))}
+              <CollectionPagination
+                {...maalInPagination}
+                label="Stock In detail records"
+              />
             </div>
           )}
         </CardContent>

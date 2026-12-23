@@ -1,6 +1,10 @@
 // ================= IMPORTS AT TOP =================
 import { useEffect, useState } from "react";
 import {
+  CollectionPagination,
+  usePaginatedItems,
+} from "../ui/collection-pagination";
+import {
   Card,
   CardContent,
   CardHeader,
@@ -28,7 +32,6 @@ import {
   TableHeader,
   TableRow,
 } from "../ui/table";
-import { Input } from "../ui/input";
 import {
   Wallet,
   Building2,
@@ -42,15 +45,16 @@ import {
 } from "lucide-react";
 import { formatINR } from "../../utils/currencyFormat";
 import { useAuth } from "../../utils/authContext";
-import { getApiBaseUrl, getApiBaseUrlCandidates, normalizeBaseUrl, setStoredApiBaseUrl } from "../../utils/apiBaseUrl";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
-
-const COMPANY_ID_DEFAULT = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID_DEFAULT = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+import { useApiResource } from "../../utils/useApiResource";
+import { getDashboardOverview } from "../../api/dashboard";
+import { LoadingState } from "../ui/loading-state";
+import { ErrorState } from "../ui/error-state";
+import { EmptyState } from "../ui/empty-state";
 
 function MetricCard({ title, icon: Icon, value, items, className }) {
   return (
-    <Card className={className}>
+    <Card className={`dashboard-metric-card ${className || ""}`}>
       <CardHeader className="flex flex-row items-center justify-between pb-1 sm:pb-2">
         <CardTitle className="text-sm sm:text-base">{title}</CardTitle>
         {Icon ? <Icon className="w-4 h-4 sm:w-5 sm:h-5" /> : null}
@@ -77,105 +81,63 @@ function MetricCard({ title, icon: Icon, value, items, className }) {
 export default function DashboardOverview() {
   const { user, logout } = useAuth();
   const { setRefreshHandler } = usePageRefresh();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
-  const [apiBase, setApiBase] = useState(getApiBaseUrl);
-  const [apiDraft, setApiDraft] = useState(getApiBaseUrl);
-  // New state for time filter
-  const [timeFilter, setTimeFilter] = useState('today');
+  const [timeFilter, setTimeFilter] = useState("today");
 
-  const tfKey = timeFilter === 'today' ? 'today' : timeFilter === 'month' ? 'month' : 'all_time';
-  const tfLabel = timeFilter === 'today' ? 'Today' : timeFilter === 'month' ? 'This Month' : 'All Time';
+  const { data, loading, error, refetch: fetchOverview } = useApiResource(
+    async () => {
+      const result = await getDashboardOverview();
+      setLastUpdated(new Date());
+      return result;
+    }
+  );
 
-  const companyId =
-    (typeof window !== "undefined" &&
-      (localStorage.getItem("scrapco_company_id") ||
-        localStorage.getItem("company_id"))) ||
-    COMPANY_ID_DEFAULT;
-
-  const godownId =
-    (typeof window !== "undefined" &&
-      (localStorage.getItem("scrapco_godown_id") ||
-        localStorage.getItem("godown_id"))) ||
-    GODOWN_ID_DEFAULT;
-
-  useEffect(() => {
-    fetchOverview();
-  }, []);
+  const tfKey = timeFilter === "today" ? "today" : timeFilter === "month" ? "month" : "all_time";
+  const tfLabel = timeFilter === "today" ? "Today" : timeFilter === "month" ? "This Month" : "All Time";
 
   useEffect(() => {
     setRefreshHandler(fetchOverview);
     return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchOverview, setRefreshHandler]);
 
-  const fetchOverview = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const candidates = getApiBaseUrlCandidates(apiBase);
-
-      let lastErr = null;
-
-      for (const base of candidates) {
-        try {
-          const res = await fetch(
-            `${base}/api/dashboard/overview?company_id=${companyId}&godown_id=${godownId}`
-          );
-
-          let json = null;
-          try {
-            json = await res.json();
-          } catch (_e) {
-            json = null;
-          }
-
-          if (!res.ok) {
-            throw new Error(json?.error || json?.message || `Dashboard API failed (${res.status})`);
-          }
-
-          if (!json?.success) {
-            throw new Error(json?.error || "Failed to load dashboard");
-          }
-
-          setApiBase(base);
-          setApiDraft(base);
-
-          setData(json);
-          setLastUpdated(new Date());
-          return;
-        } catch (e) {
-          lastErr = e;
-        }
-      }
-
-      throw lastErr || new Error("Failed to load dashboard");
-    } catch (err) {
-      console.error("Dashboard load failed:", err.message);
-
-      setError(err.message || "Failed to load dashboard");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const saveApiBase = async () => {
-    const next = normalizeBaseUrl(apiDraft);
-    if (!next) return;
-    setStoredApiBaseUrl(next);
-    setApiBase(next);
-    await fetchOverview();
-  };
-
-  const resetApiBase = async () => {
-    setStoredApiBaseUrl("");
-    const next = getApiBaseUrl();
-    setApiBase(next);
-    setApiDraft(next);
-    await fetchOverview();
-  };
+  const dashboardAnalytics = data?.analytics || data;
+  const dashboardExpenseSummary = Array.isArray(dashboardAnalytics?.expense_summary)
+    ? dashboardAnalytics.expense_summary
+    : Array.isArray(data?.expense_summary)
+      ? data.expense_summary
+      : [];
+  const dashboardScrapByMaterialToday = Array.isArray(dashboardAnalytics?.scrap_by_material)
+    ? dashboardAnalytics.scrap_by_material
+    : Array.isArray(data?.scrap_by_material)
+      ? data.scrap_by_material
+      : [];
+  const dashboardScrapByMaterialMonth = Array.isArray(
+    dashboardAnalytics?.scrap_by_material_month
+  )
+    ? dashboardAnalytics.scrap_by_material_month
+    : [];
+  const dashboardScrapByMaterialAll = Array.isArray(
+    dashboardAnalytics?.scrap_by_material_all_time
+  )
+    ? dashboardAnalytics.scrap_by_material_all_time
+    : [];
+  const dashboardScrapByMaterial =
+    tfKey === "today"
+      ? dashboardScrapByMaterialToday
+      : tfKey === "month" && dashboardScrapByMaterialMonth.length
+        ? dashboardScrapByMaterialMonth
+        : tfKey === "all_time" && dashboardScrapByMaterialAll.length
+          ? dashboardScrapByMaterialAll
+          : dashboardScrapByMaterialToday;
+  const paginationResetKey = `${timeFilter}:${lastUpdated?.getTime() || ""}`;
+  const {
+    paginatedItems: paginatedExpenseSummary,
+    paginationProps: expenseSummaryPagination,
+  } = usePaginatedItems(dashboardExpenseSummary, { resetKey: paginationResetKey });
+  const {
+    paginatedItems: paginatedScrapByMaterial,
+    paginationProps: scrapByMaterialPagination,
+  } = usePaginatedItems(dashboardScrapByMaterial, { resetKey: paginationResetKey });
 
   return (
     <div className="space-y-6">
@@ -199,53 +161,25 @@ export default function DashboardOverview() {
         </div>
       </div>
 
-      {/* ================= LOADING ================= */}
+      {/* ================= DATA STATES ================= */}
       {loading && (
-        <div className="space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="h-9 w-64 bg-gray-200 rounded animate-pulse" />
-            <div className="h-9 w-28 bg-gray-200 rounded animate-pulse" />
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {Array.from({ length: 5 }).map((_, idx) => (
-              <div key={idx} className="h-24 bg-gray-200 rounded animate-pulse" />
-            ))}
-          </div>
-          <div className="h-64 bg-gray-200 rounded animate-pulse" />
-        </div>
+        <LoadingState rows={5} label="Loading dashboard" />
       )}
 
       {!loading && error && (
-        <Card className="border-red-200">
-          <CardHeader>
-            <CardTitle className="text-base sm:text-lg text-red-700">Unable to load dashboard</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-gray-600">{error}</p>
-            <p className="text-xs text-gray-500">API: {apiBase}</p>
+        <ErrorState
+          error={error}
+          title="Unable to load dashboard"
+          onRetry={fetchOverview}
+          retrying={loading}
+        />
+      )}
 
-            <div className="space-y-2">
-              <p className="text-sm text-gray-500">Backend API URL</p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Input
-                  value={apiDraft}
-                  onChange={(e) => setApiDraft(e.target.value)}
-                  placeholder="https://gd-10-0-backend-1.onrender.com"
-                />
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={saveApiBase} disabled={loading}>
-                    Save
-                  </Button>
-                  <Button variant="ghost" onClick={resetApiBase} disabled={loading}>
-                    Reset
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            <Button size="sm" onClick={fetchOverview}>Try again</Button>
-          </CardContent>
-        </Card>
+      {!loading && !error && !data && (
+        <EmptyState
+          title="No dashboard data"
+          message="There is no dashboard information available yet."
+        />
       )}
 
       {/* ================= DASHBOARD ================= */}
@@ -254,17 +188,19 @@ export default function DashboardOverview() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               {['today', 'month', 'all'].map((period) => (
-                <button
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={timeFilter === period ? 'default' : 'outline'}
                   key={period}
-                  className={`px-3 py-1 rounded-full border text-xs font-semibold ${timeFilter === period ? 'bg-emerald-600 text-white' : 'bg-white text-gray-700'}`}
+                  aria-pressed={timeFilter === period}
                   onClick={() => setTimeFilter(period)}
                 >
                   {period === 'today' ? 'Today' : period === 'month' ? 'This Month' : 'All Time'}
-                </button>
+                </Button>
               ))}
 
               <Badge variant="outline" className="text-xs">View: {tfLabel}</Badge>
-              {apiBase ? <Badge variant="outline" className="text-xs">API: {apiBase}</Badge> : null}
             </div>
 
             <div className="flex items-center gap-2">
@@ -420,7 +356,7 @@ export default function DashboardOverview() {
                     icon={Wallet}
                     className="border-orange-200"
                     value={formatINR(cashRokadi)}
-                    items={[{ label: "Rokadi", value: formatINR(cashRokadi) }]}
+                    items={[{ label: "Cash Book", value: formatINR(cashRokadi) }]}
                   />
 
                   <MetricCard
@@ -473,14 +409,14 @@ export default function DashboardOverview() {
                     .filter((x) => x.value > 0);
 
                   const PIE_COLORS = [
-                    "#10b981",
-                    "#3b82f6",
-                    "#f59e0b",
-                    "#ef4444",
-                    "#8b5cf6",
-                    "#14b8a6",
-                    "#f97316",
-                    "#06b6d4",
+                    "var(--chart-1)",
+                    "var(--chart-2)",
+                    "var(--chart-3)",
+                    "var(--destructive)",
+                    "var(--chart-4)",
+                    "var(--success)",
+                    "var(--warning)",
+                    "var(--info)",
                   ];
 
                   return (
@@ -498,8 +434,8 @@ export default function DashboardOverview() {
                                 <YAxis tick={{ fontSize: 11 }} />
                                 <Tooltip formatter={(v) => `${toNum(v).toFixed(2)} kg`} />
                                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                                <Bar name="In" dataKey="in" fill="#10b981" radius={[6, 6, 0, 0]} />
-                                <Bar name="Out" dataKey="out" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                                <Bar name="In" dataKey="in" fill="var(--chart-1)" radius={[6, 6, 0, 0]} />
+                                <Bar name="Out" dataKey="out" fill="var(--chart-2)" radius={[6, 6, 0, 0]} />
                               </BarChart>
                             </ResponsiveContainer>
                           </div>
@@ -565,7 +501,7 @@ export default function DashboardOverview() {
                                   <YAxis tick={{ fontSize: 11 }} />
                                   <Tooltip formatter={(v) => formatINR(v)} />
                                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                                  <Bar name="Total" dataKey="total" fill="#ef4444" radius={[6, 6, 0, 0]} />
+                                  <Bar name="Total" dataKey="total" fill="var(--destructive)" radius={[6, 6, 0, 0]} />
                                 </BarChart>
                               </ResponsiveContainer>
                             </div>
@@ -585,7 +521,7 @@ export default function DashboardOverview() {
                                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                                 <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                                 <Tooltip />
-                                <Bar name="Count" dataKey="count" fill="#10b981" radius={[6, 6, 0, 0]} />
+                                <Bar name="Count" dataKey="count" fill="var(--chart-1)" radius={[6, 6, 0, 0]} />
                               </BarChart>
                             </ResponsiveContainer>
                           </div>
@@ -601,7 +537,7 @@ export default function DashboardOverview() {
                           {scrapPieData.length === 0 ? (
                             <p className="text-sm text-gray-500">No scrap received</p>
                           ) : (
-                            <div className="h-72">
+                            <div className="dashboard-chart dashboard-chart--tall h-72">
                               <ResponsiveContainer width="100%" height="100%">
                                 <PieChart>
                                   <Tooltip formatter={(v) => `${toNum(v).toFixed(2)} kg`} />
@@ -643,7 +579,7 @@ export default function DashboardOverview() {
                                   <YAxis tick={{ fontSize: 11 }} />
                                   <Tooltip formatter={(v) => `${toNum(v).toFixed(2)} kg`} />
                                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                                  <Bar name="Weight (kg)" dataKey="value" fill="#06b6d4" radius={[6, 6, 0, 0]} />
+                                  <Bar name="Weight (kg)" dataKey="value" fill="var(--info)" radius={[6, 6, 0, 0]} />
                                 </BarChart>
                               </ResponsiveContainer>
                             </div>
@@ -680,7 +616,7 @@ export default function DashboardOverview() {
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {expenseSummary.map((e) => (
+                            {paginatedExpenseSummary.map((e) => (
                               <TableRow key={e.category}>
                                 <TableCell className="font-medium">{e.category}</TableCell>
                                 <TableCell className="text-right">{formatCount(e.payments)}</TableCell>
@@ -690,6 +626,12 @@ export default function DashboardOverview() {
                           </TableBody>
                         </Table>
                       )}
+                      {expenseSummary.length > 0 ? (
+                        <CollectionPagination
+                          {...expenseSummaryPagination}
+                          label="Monthly expense summary"
+                        />
+                      ) : null}
                     </CardContent>
                   </Card>
 
@@ -766,7 +708,7 @@ export default function DashboardOverview() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {scrapByMaterialTF.map((m) => (
+                          {paginatedScrapByMaterial.map((m) => (
                             <TableRow key={m.material}>
                               <TableCell className="font-medium">{m.material || "—"}</TableCell>
                               <TableCell className="text-right">{formatKg(m.weight)}</TableCell>
@@ -775,45 +717,12 @@ export default function DashboardOverview() {
                         </TableBody>
                       </Table>
                     )}
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <CardTitle className="text-base sm:text-lg">Connection</CardTitle>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="outline" className="text-xs">API: {apiBase}</Badge>
-                      <Badge variant="outline" className="text-xs">Company: {companyId}</Badge>
-                      <Badge variant="outline" className="text-xs">Godown: {godownId}</Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-3">
-                      <div className="space-y-2">
-                        <p className="text-sm text-gray-500">Backend API URL</p>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <Input
-                            value={apiDraft}
-                            onChange={(e) => setApiDraft(e.target.value)}
-                            placeholder="https://gd-10-0-backend-1.onrender.com"
-                          />
-                          <div className="flex gap-2">
-                            <Button variant="outline" onClick={saveApiBase} disabled={loading}>
-                              Save
-                            </Button>
-                            <Button variant="ghost" onClick={resetApiBase} disabled={loading}>
-                              Reset
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-
-                      <p className="text-sm text-gray-500">
-                        To switch company/godown, set localStorage keys
-                        <span className="font-medium text-gray-700 dark:text-gray-200"> scrapco_company_id</span> and
-                        <span className="font-medium text-gray-700 dark:text-gray-200"> scrapco_godown_id</span>.
-                      </p>
-                    </div>
+                    {scrapByMaterialTF.length > 0 ? (
+                      <CollectionPagination
+                        {...scrapByMaterialPagination}
+                        label="Scrap in by category"
+                      />
+                    ) : null}
                   </CardContent>
                 </Card>
 

@@ -48,17 +48,18 @@ export function Header({ darkMode, toggleDarkMode }) {
         {/* Right Controls */}
         <div className="flex items-center gap-3">
           <input
+            aria-label="Header date"
             type="date"
             className="px-3 py-2 rounded-md bg-gray-100 dark:bg-gray-700 text-sm"
             defaultValue={new Date().toISOString().split("T")[0]}
           />
 
-          <Button onClick={toggleDarkMode} variant="ghost" size="icon">
-            {darkMode ? <Sun /> : <Moon />}
+          <Button onClick={toggleDarkMode} variant="ghost" size="icon" aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"} title={darkMode ? "Switch to light mode" : "Switch to dark mode"}>
+            {darkMode ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
           </Button>
 
-          <Button variant="ghost" size="icon">
-            <Bell />
+          <Button variant="ghost" size="icon" aria-label="Notifications" title="Notifications">
+            <Bell aria-hidden="true" />
           </Button>
 
           {/* User Menu */}

@@ -52,7 +52,7 @@ export function ResizableHistoryModal({
             ...contentStyle,
           }}
           className={`
-            history-modal-content
+            history-modal-content app-overlay-surface
             fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2
             overflow-hidden rounded-lg border bg-background p-0 shadow-lg
             ${contentClassName}

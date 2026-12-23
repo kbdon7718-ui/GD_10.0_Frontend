@@ -1,63 +1,70 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Toaster } from "./components/ui/sonner";
 
-import { OwnersDashboard } from "./components/Owner/OwnersDashboard";
-import { ManagerDashboard } from "./components/manager/ManagerDashboard";
-import { VendorDashboard } from "./components/vendor/VendorDashboard";
-import { AdminDashboard } from "./components/admin/AdminDashboard";
-import { Welcome } from "./components/Owner/Welcome";
 import { Login } from "./components/Owner/Login";
-
+import { BrandMark } from "./components/BrandMark";
 import { Navigate, Route, Routes } from "react-router-dom";
-import AiBotPage from "./components/ai/AiBotPage";
 
 import { AuthProvider, useAuth } from "./utils/authContext";
-import { DataProvider } from "./utils/dataContext";
+import { TemporaryLocalPartnershipProvider } from "./utils/temporaryLocalPartnershipContext";
 import { PageRefreshProvider } from "./utils/pageRefreshContext";
+import { AppConfigProvider } from "./utils/appConfigContext";
+
+const OwnersDashboard = lazy(() =>
+  import("./components/Owner/OwnersDashboard").then((module) => ({
+    default: module.OwnersDashboard,
+  }))
+);
+const ManagerDashboard = lazy(() =>
+  import("./components/manager/ManagerDashboard").then((module) => ({
+    default: module.ManagerDashboard,
+  }))
+);
+const VendorDashboard = lazy(() =>
+  import("./components/vendor/VendorDashboard").then((module) => ({
+    default: module.VendorDashboard,
+  }))
+);
+const AdminDashboard = lazy(() =>
+  import("./components/admin/AdminDashboard").then((module) => ({
+    default: module.AdminDashboard,
+  }))
+);
+const AiBotPage = lazy(() => import("./components/ai/AiBotPage"));
+
+function SplashScreen() {
+  return (
+    <div className="app-auth-shell gt-splash bg-muted" role="status" aria-label="Loading">
+      <BrandMark size="lg" />
+      <span className="gt-spinner" aria-hidden="true" />
+    </div>
+  );
+}
 
 function AppContent() {
-  const { role, loading, isAuthenticated, disableDevAdminBypass } = useAuth();
-
-  // Always show Welcome first (no persistence).
-  const [welcomeDone, setWelcomeDone] = useState(false);
-
-  // If user clicked "Admin Login" on Welcome, force admin-only login.
+  const { role, loading, session, disableDevAdminBypass } = useAuth();
   const [loginMode, setLoginMode] = useState("user");
-
   const [activeSection, setActiveSection] = useState("dashboard");
 
-  if (!welcomeDone) {
+  // A leftover development bypass must never skip the sign-in form.
+  useEffect(() => {
+    if (!session) disableDevAdminBypass();
+  }, [session, disableDevAdminBypass]);
+
+  // Wait for the stored session to be read, so a signed-in user goes straight
+  // to their dashboard after a refresh.
+  if (loading) return <SplashScreen />;
+
+  if (!session) {
     return (
-      <Welcome
-        onContinue={() => {
-          disableDevAdminBypass();
-          setLoginMode("user");
-          setWelcomeDone(true);
-        }}
-        onAdminLogin={() => {
-          // Admin portal should be protected by real credentials.
-          // Ensure any old dev-bypass is disabled.
-          disableDevAdminBypass();
-          setLoginMode("admin");
-          setWelcomeDone(true);
-        }}
+      <Login
+        expectedRole={loginMode === "admin" ? "admin" : null}
+        onSwitchMode={() => setLoginMode((mode) => (mode === "admin" ? "user" : "admin"))}
       />
     );
   }
-
-  if (loading) return null;
-
-  if (!isAuthenticated) {
-    return <Login expectedRole={loginMode === "admin" ? "admin" : null} />;
-  }
-
-  if (role === "vendor") {
-    return <VendorDashboard />;
-  }
-
-  if (role === "admin") {
-    return <AdminDashboard />;
-  }
+  if (role === "vendor") return <VendorDashboard />;
+  if (role === "admin") return <AdminDashboard />;
 
   if (role === "manager") {
     return (
@@ -92,13 +99,17 @@ function AppContent() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <DataProvider>
-        <PageRefreshProvider>
-          <AppContent />
-          <Toaster />
-        </PageRefreshProvider>
-      </DataProvider>
-    </AuthProvider>
+    <AppConfigProvider>
+      <AuthProvider>
+        <TemporaryLocalPartnershipProvider>
+          <PageRefreshProvider>
+            <Suspense fallback={null}>
+              <AppContent />
+            </Suspense>
+            <Toaster />
+          </PageRefreshProvider>
+        </TemporaryLocalPartnershipProvider>
+      </AuthProvider>
+    </AppConfigProvider>
   );
 }

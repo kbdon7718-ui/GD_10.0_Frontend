@@ -1,8 +1,4 @@
-function getGeminiEnv() {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-2.0-flash";
-  return { apiKey, model };
-}
+import { generateAi } from "../../api/ai";
 
 async function fileToBase64Data(file) {
   if (!file) return null;
@@ -14,10 +10,8 @@ async function fileToBase64Data(file) {
 }
 
 function extractGeminiText(payload) {
-  const candidates = payload?.candidates;
-  const parts = candidates?.[0]?.content?.parts;
-  const text = parts?.map((p) => p?.text).filter(Boolean).join("\n");
-  return text || "";
+  if (typeof payload?.text === "string") return payload.text;
+  return "";
 }
 
 export async function geminiChat({
@@ -26,15 +20,6 @@ export async function geminiChat({
   imageFile,
   abortSignal,
 }) {
-  const { apiKey, model } = getGeminiEnv();
-  if (!apiKey) {
-    throw new Error("Missing VITE_GEMINI_API_KEY");
-  }
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
   const contents = (Array.isArray(messages) ? messages : []).map((m) => {
     const role = m?.role === "assistant" ? "model" : "user";
     return {
@@ -43,47 +28,22 @@ export async function geminiChat({
     };
   });
 
-  if (imageFile) {
-    const base64 = await fileToBase64Data(imageFile);
-    if (base64) {
-      const last = contents[contents.length - 1];
-      if (last && last.role === "user") {
-        last.parts = Array.isArray(last.parts) ? last.parts : [];
-        last.parts.push({
-          inlineData: {
-            mimeType: imageFile.type || "image/jpeg",
-            data: base64,
-          },
-        });
-      }
-    }
-  }
+  const imageBase64 = imageFile ? await fileToBase64Data(imageFile) : null;
 
   const body = {
-    systemInstruction: systemPrompt
-      ? { parts: [{ text: String(systemPrompt) }] }
-      : undefined,
-    contents,
-    generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 512,
-    },
+    systemPrompt: systemPrompt ? String(systemPrompt) : null,
+    messages: contents.map((c) => ({
+      role: c.role === "model" ? "assistant" : "user",
+      text: String(c?.parts?.[0]?.text ?? ""),
+    })),
+    image: imageFile
+      ? {
+          mimeType: imageFile.type || "image/jpeg",
+          data: imageBase64,
+        }
+      : null,
   };
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-    signal: abortSignal,
-  });
-
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = payload?.error?.message || `Gemini request failed (${res.status})`;
-    throw new Error(msg);
-  }
-
+  const payload = await generateAi(body, { signal: abortSignal });
   return extractGeminiText(payload);
 }

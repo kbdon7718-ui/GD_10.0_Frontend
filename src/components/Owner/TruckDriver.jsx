@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Card,
   CardHeader,
@@ -18,85 +18,66 @@ import { Button } from "../ui/button";
 import { Calendar } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
 import { Calendar as CalendarComponent } from "../ui/calendar";
-import { toast } from "sonner";
 import { formatDate } from "../../utils/dateFormat";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
 import { usePageRefresh } from "../../utils/pageRefreshContext";
-
-const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+import { useApiResource } from "../../utils/useApiResource";
+import { LoadingState } from "../ui/loading-state";
+import { ErrorState } from "../ui/error-state";
+import { EmptyState } from "../ui/empty-state";
+import { listTrucks } from "../../api/truck";
 
 export default function TruckDriver() {
-  const API_URL = getApiBaseUrl();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const { setRefreshHandler } = usePageRefresh();
-  const [records, setRecords] = useState([]);
-  const [summary, setSummary] = useState({
-    totalFuel: 0,
-    totalMisc: 0,
-    totalPaid: 0,
-    totalReturn: 0,
-  });
-
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [filterDate, setFilterDate] = useState(
     new Date().toISOString().split("T")[0]
   );
 
-  // =============================
-  // 🔥 Fetch REAL TRUCK DATA
-  // =============================
-  const fetchTruckRecords = async () => {
-    try {
-      const res = await fetch(
-        `${API_URL}/api/truck/all?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
+  const {
+    data: truckResult,
+    loading,
+    error,
+    refetch: fetchTruckRecords,
+  } = useApiResource(listTrucks, { deps: [filterDate] });
 
-      const data = await res.json();
-      if (!data.success) {
-        toast.error("Failed to load truck records");
-        return;
-      }
+  const records = useMemo(
+    () =>
+      (truckResult?.trucks || []).filter(
+        (record) => formatDate(record.date) === formatDate(filterDate)
+      ),
+    [truckResult, filterDate]
+  );
 
-      // Filter by date
-      // Filter by date (dd/mm/yyyy match)
-let list = data.trucks.filter((r) => {
-  return formatDate(r.date) === formatDate(filterDate);
-});
-
-      //let list = data.trucks.filter((r) => r.date === filterDate);
-
-      setRecords(list);
-
-      // Summary
-      const totalFuel = list.reduce((s, r) => s + Number(r.fuel_cost || 0), 0);
-      const totalMisc = list.reduce((s, r) => s + Number(r.miscellaneous || 0), 0);
-      const totalPaid = list.reduce((s, r) => s + Number(r.amount_paid || 0), 0);
-      const totalReturn = list.reduce((s, r) => s + Number(r.return_amount || 0), 0);
-
-      setSummary({ totalFuel, totalMisc, totalPaid, totalReturn });
-    } catch (err) {
-      console.error(err);
-      toast.error("Error fetching truck data");
-    }
-  };
+  const summary = useMemo(
+    () => ({
+      totalFuel: records.reduce((sum, record) => sum + Number(record.fuel_cost || 0), 0),
+      totalMisc: records.reduce((sum, record) => sum + Number(record.miscellaneous || 0), 0),
+      totalPaid: records.reduce((sum, record) => sum + Number(record.amount_paid || 0), 0),
+      totalReturn: records.reduce((sum, record) => sum + Number(record.return_amount || 0), 0),
+    }),
+    [records]
+  );
 
   useEffect(() => {
-    fetchTruckRecords();
-  }, [filterDate]);
-
-  useEffect(() => {
-    setRefreshHandler(fetchTruckRecords);
+    const refreshTrucks = () => fetchTruckRecords().catch(() => {});
+    setRefreshHandler(refreshTrucks);
     return () => setRefreshHandler(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterDate]);
+  }, [fetchTruckRecords, setRefreshHandler]);
 
   const handleDateSelect = (date) => {
     if (!date) return;
     setSelectedDate(date);
     setFilterDate(date.toISOString().split("T")[0]);
   };
+
+  if (loading) {
+    return <LoadingState label="Loading truck records" />;
+  }
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchTruckRecords} retrying={loading} />;
+  }
 
   return (
     <div className="space-y-6">
@@ -170,7 +151,12 @@ let list = data.trucks.filter((r) => {
         </CardHeader>
 
         <CardContent className="px-2 sm:px-6">
-          {isDesktop ? (
+          {records.length === 0 ? (
+            <EmptyState
+              title="No truck records"
+              message="No records were found for the selected date."
+            />
+          ) : isDesktop ? (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -189,8 +175,11 @@ let list = data.trucks.filter((r) => {
                 <TableBody>
                   {records.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="text-center py-8">
-                        No records found
+                      <TableCell colSpan={8} className="p-0">
+                        <EmptyState
+                          title="No truck records"
+                          message="No records were found for the selected date."
+                        />
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -217,7 +206,10 @@ let list = data.trucks.filter((r) => {
           ) : (
             <div className="space-y-3">
               {records.length === 0 ? (
-                <p className="text-sm text-gray-500 py-6 text-center">No records found</p>
+                <EmptyState
+                  title="No truck records"
+                  message="No records were found for the selected date."
+                />
               ) : (
                 records.map((r) => (
                   <Card key={r.id} className="w-full">

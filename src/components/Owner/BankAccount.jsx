@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   Card,
   CardContent,
@@ -17,41 +17,24 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { Download } from "lucide-react";
 import { formatDate } from "../../utils/dateFormat";
-import { toast } from "sonner";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
-
-const COMPANY_ID = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-const GODOWN_ID = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
+import { usePageRefresh } from "../../utils/pageRefreshContext";
+import { getBankStatement } from "../../api/bank";
+import { useApiResource } from "../../utils/useApiResource";
+import { LoadingState } from "../ui/loading-state";
+import { ErrorState } from "../ui/error-state";
+import { EmptyState } from "../ui/empty-state";
 
 export function BankAccount() {
-  const API_URL = getApiBaseUrl();
   const isDesktop = useMediaQuery("(min-width: 768px)");
-  const [transactions, setTransactions] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  /* ================= FETCH ================= */
-
-  const loadStatement = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(
-        `${API_URL}/api/bank/statement?company_id=${COMPANY_ID}&godown_id=${GODOWN_ID}`
-      );
-      const data = await res.json();
-
-      if (!data.success) throw new Error(data.error);
-      setTransactions(data.transactions || []);
-    } catch (err) {
-      toast.error("Failed to load bank statement");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { setRefreshHandler } = usePageRefresh();
+  const { data, loading, error, refetch } = useApiResource(getBankStatement);
+  const transactions = data?.transactions || [];
 
   useEffect(() => {
-    loadStatement();
-  }, []);
+    setRefreshHandler(refetch);
+    return () => setRefreshHandler(null);
+  }, [refetch, setRefreshHandler]);
 
   /* ================= FILTERS ================= */
 
@@ -100,16 +83,28 @@ export function BankAccount() {
 
         {/* ================= LEDGER ================= */}
         <TabsContent value="ledger">
-          <Card className="bg-[#fdfdfb] border-l-4 border-blue-400">
+          <Card className="border-l-4 border-info bg-card">
             <CardHeader>
               <CardTitle>Bank Passbook</CardTitle>
             </CardHeader>
 
             <CardContent className="px-2 sm:px-6">
               {loading ? (
-                <p className="text-center py-8">Loading…</p>
-              ) : (
-                isDesktop ? (
+                <LoadingState rows={5} label="Loading bank statement" />
+              ) : error ? (
+                <ErrorState
+                  error={error}
+                  title="Unable to load bank statement"
+                  onRetry={refetch}
+                  retrying={loading}
+                />
+              ) : ledgerWithBalance.length === 0 ? (
+                <EmptyState
+                  title="No bank entries"
+                  message="Bank transactions will appear here once recorded."
+                  className="border-0 bg-transparent"
+                />
+              ) : isDesktop ? (
                   <div className="overflow-x-auto -mx-2 sm:mx-0">
                     <Table>
                       <TableHeader>
@@ -193,21 +188,30 @@ export function BankAccount() {
                       <p className="text-sm text-gray-500 py-6 text-center">No entries</p>
                     )}
                   </div>
-                )
-              )}
+                )}
             </CardContent>
           </Card>
         </TabsContent>
 
         {/* ================= CREDIT ONLY ================= */}
         <TabsContent value="credit">
-          <Card className="bg-[#fdfdfb] border-l-4 border-green-400">
+          <Card className="border-l-4 border-success bg-card">
             <CardHeader>
               <CardTitle>Credit Register</CardTitle>
             </CardHeader>
 
             <CardContent>
-              {isDesktop ? (
+              {loading ? (
+                <LoadingState rows={4} label="Loading credit entries" />
+              ) : error ? (
+                <ErrorState error={error} onRetry={refetch} retrying={loading} />
+              ) : credits.length === 0 ? (
+                <EmptyState
+                  title="No credit entries"
+                  message="Credits will appear here once recorded."
+                  className="border-0 bg-transparent"
+                />
+              ) : isDesktop ? (
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader>
@@ -269,13 +273,23 @@ export function BankAccount() {
 
         {/* ================= DEBIT ONLY ================= */}
         <TabsContent value="debit">
-          <Card className="bg-[#fdfdfb] border-l-4 border-red-400">
+          <Card className="border-l-4 border-danger bg-card">
             <CardHeader>
               <CardTitle>Debit Register</CardTitle>
             </CardHeader>
 
             <CardContent>
-              {isDesktop ? (
+              {loading ? (
+                <LoadingState rows={4} label="Loading debit entries" />
+              ) : error ? (
+                <ErrorState error={error} onRetry={refetch} retrying={loading} />
+              ) : debits.length === 0 ? (
+                <EmptyState
+                  title="No debit entries"
+                  message="Debits will appear here once recorded."
+                  className="border-0 bg-transparent"
+                />
+              ) : isDesktop ? (
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader>

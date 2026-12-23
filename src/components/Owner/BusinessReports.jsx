@@ -25,7 +25,7 @@ import {
   ComposedChart,
 } from "recharts";
 
-// Sample data for Total Maal In with subcategories
+// Sample data for Total Stock In with subcategories
 const maalInData = [
   { 
     date: "01/11", 
@@ -210,7 +210,7 @@ export function BusinessReports() {
             Comprehensive analytics and insights
           </p>
         </div>
-        <Button size="sm" className="bg-green-600 hover:bg-green-700 w-fit">
+        <Button size="sm" className="w-fit">
           <Download className="w-4 h-4 sm:mr-2" />
           <span className="hidden sm:inline">Export Reports</span>
           <span className="sm:hidden">Export</span>
@@ -223,7 +223,7 @@ export function BusinessReports() {
           <CardHeader className="pb-2">
             <CardTitle className="text-gray-500 dark:text-gray-400 flex items-center gap-2">
               <TrendingUp className="w-4 h-4" />
-              Total Maal In (7 Days)
+              Total Stock In (7 Days)
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -289,11 +289,11 @@ export function BusinessReports() {
 
       {/* Charts Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        {/* Total Maal In Chart */}
+        {/* Total Stock In Chart */}
         <Card>
           <CardHeader>
             <CardTitle className="text-gray-900 dark:text-white">
-              Total Maal In (Weight Trend by Category)
+              Total Stock In (Weight Trend by Category)
             </CardTitle>
             <p className="text-gray-500 dark:text-gray-400 text-sm">
               Daily scrap intake by type over the last 7 days

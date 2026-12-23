@@ -1,10 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { LogOut, Users, UserPlus, ScrollText } from "lucide-react";
+import { LogOut, Pencil, ScrollText, Trash2, UserPlus, Users } from "lucide-react";
 
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
+import { CollectionPagination, usePaginatedItems } from "../ui/collection-pagination";
+import { RoleLayout } from "../RoleLayout";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog";
 import {
   Select,
   SelectContent,
@@ -13,560 +25,388 @@ import {
   SelectValue,
 } from "../ui/select";
 
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
+import {
+  createAdminUser,
+  deleteAdminUser,
+  getAdminDashboardData,
+  getAdminRequestOptions,
+  updateAdminUser,
+} from "../../api/admin";
 import { useAuth } from "../../utils/authContext";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 
-function NavBtn({ active, onClick, icon, label }) {
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const ROLE_OPTIONS = [
+  { value: "godam", label: "Owner / Manager" },
+  { value: "vendor", label: "Vendor" },
+  { value: "admin", label: "Administrator" },
+];
+
+const roleLabel = (role) =>
+  ROLE_OPTIONS.find((r) => r.value === String(role || "").toLowerCase())?.label || "User";
+
+const AUDIT_LABELS = {
+  create_user: "User created",
+  update_user: "User updated",
+  delete_user: "User deleted",
+};
+
+const auditLabel = (action) =>
+  AUDIT_LABELS[action] || String(action || "Action").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+function formatTime(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function RoleSelect({ value, onChange, id }) {
   return (
-    <button
-      onClick={onClick}
-      className={`flex flex-col items-center text-xs transition-all ${
-        active ? "text-emerald-600 font-semibold" : "text-gray-500"
-      }`}
-    >
-      {icon}
-      <span className="text-xs mt-0.5">{label}</span>
-    </button>
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger id={id} className="w-full">
+        <SelectValue placeholder="Select role" />
+      </SelectTrigger>
+      <SelectContent>
+        {ROLE_OPTIONS.map((r) => (
+          <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function VendorSelect({ value, onChange, vendors, id }) {
+  return (
+    <Select value={value ? String(value) : ""} onValueChange={(v) => onChange(String(v))}>
+      <SelectTrigger id={id} className="w-full">
+        <SelectValue placeholder="Select vendor" />
+      </SelectTrigger>
+      <SelectContent className="max-h-60 overflow-y-auto">
+        {vendors.map((v) => (
+          <SelectItem key={String(v.vendor_id)} value={String(v.vendor_id)}>
+            {v.vendor_name} ({v.vendor_type})
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
 export function AdminDashboard() {
-  const API = getApiBaseUrl();
-  const { session, logout, devAdminBypass } = useAuth();
-  const token = session?.access_token;
-
+  const { logout, devAdminBypass } = useAuth();
   const [activeTab, setActiveTab] = useState("users");
-  const [loading, setLoading] = useState(true);
 
-  const [profiles, setProfiles] = useState([]);
-  const [vendors, setVendors] = useState([]);
-  const [audit, setAudit] = useState([]);
+  const requestOptions = useMemo(() => getAdminRequestOptions(devAdminBypass), [devAdminBypass]);
+  const { data, loading, error, refetch: loadAll } = useApiResource(
+    () => getAdminDashboardData(requestOptions),
+    { deps: [devAdminBypass] }
+  );
 
-  const [editingId, setEditingId] = useState(null);
-  const [editRole, setEditRole] = useState("vendor");
-  const [editEmail, setEditEmail] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editVendorId, setEditVendorId] = useState("");
-  const [editGodownId, setEditGodownId] = useState("");
-  const [editPassword, setEditPassword] = useState("");
-  const [savingEdit, setSavingEdit] = useState(false);
+  const profiles = data?.profiles || [];
+  const vendors = useMemo(() => data?.vendors || [], [data]);
+  const audit = data?.audit || [];
+  const { paginatedItems: pagedProfiles, paginationProps: profilesPagination } = usePaginatedItems(profiles);
+  const { paginatedItems: pagedAudit, paginationProps: auditPagination } = usePaginatedItems(audit);
 
+  // create form
   const [role, setRole] = useState("vendor");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [vendorId, setVendorId] = useState(null);
-  const [godownId, setGodownId] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [vendorId, setVendorId] = useState("");
 
-  const vendorOptions = useMemo(() => vendors || [], [vendors]);
+  // edit dialog
+  const [editing, setEditing] = useState(null);
+  const [editRole, setEditRole] = useState("vendor");
+  const [editEmail, setEditEmail] = useState("");
+  const [editVendorId, setEditVendorId] = useState("");
+  const [editPassword, setEditPassword] = useState("");
 
-  const authHeaders = useMemo(() => {
-    if (token) return { Authorization: `Bearer ${token}` };
-    if (devAdminBypass) return { "x-dev-admin": "1" };
-    return null;
-  }, [token, devAdminBypass]);
+  // delete dialog
+  const [deleting, setDeleting] = useState(null);
 
-  const loadAll = async () => {
-    if (!authHeaders) return;
+  const { mutate: saveUser, loading: saving } = useApiMutation(
+    (id, payload) => updateAdminUser(id, payload, requestOptions),
+    { successMessage: "User updated", refreshOnSuccess: false }
+  );
+  const { mutate: removeUser, loading: removing } = useApiMutation(
+    (id) => deleteAdminUser(id, requestOptions),
+    { successMessage: "User deleted", refreshOnSuccess: false }
+  );
+  const { mutate: addUser, loading: creating } = useApiMutation(
+    (payload) => createAdminUser(payload, requestOptions),
+    { successMessage: "User created", refreshOnSuccess: false }
+  );
 
-    setLoading(true);
-    try {
-      const [profilesRes, vendorsRes, auditRes] = await Promise.all([
-        fetch(`${API}/api/admin/profiles?limit=300`, { headers: authHeaders }),
-        fetch(`${API}/api/admin/vendors`, { headers: authHeaders }),
-        fetch(`${API}/api/admin/audit?limit=100`, { headers: authHeaders }),
-      ]);
-
-      const profilesJson = await profilesRes.json();
-      const vendorsJson = await vendorsRes.json();
-      const auditJson = await auditRes.json();
-
-      if (!profilesRes.ok) throw new Error(profilesJson.error || "Failed to load profiles");
-      if (!vendorsRes.ok) throw new Error(vendorsJson.error || "Failed to load vendors");
-      if (!auditRes.ok) throw new Error(auditJson.error || "Failed to load audit");
-
-      setProfiles(Array.isArray(profilesJson.profiles) ? profilesJson.profiles : []);
-      setVendors(Array.isArray(vendorsJson.vendors) ? vendorsJson.vendors : []);
-      setAudit(Array.isArray(auditJson.audit) ? auditJson.audit : []);
-    } catch (err) {
-      const message = err?.message || "Failed to load admin portal";
-      if (devAdminBypass && String(message).toLowerCase().includes("dev admin bypass")) {
-        toast.error("Admin bypass is OFF on backend. Set ENABLE_DEV_ADMIN_BYPASS=true (dev) or login as an admin user.");
-      } else {
-        toast.error(message);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadAll();
-    // Re-run when API, token or dev-admin-bypass availability changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [API, token, devAdminBypass]);
-
-  useEffect(() => {
-    if (role !== "vendor") setVendorId(null);
-  }, [role]);
-
-  useEffect(() => {
-    if (role !== "godam") setGodownId("");
-  }, [role]);
-
-  const startEdit = (p) => {
-    setEditingId(p.id);
+  const openEdit = (p) => {
+    setEditing(p);
     setEditRole(p.role || "vendor");
     setEditEmail(p.email || "");
-    setEditPhone(p.phone || "");
     setEditVendorId(p.vendor_id || "");
-    setEditGodownId(p.godown_id || "");
-    setEditPassword("");
-  };
-
-  const cancelEdit = () => {
-    setEditingId(null);
     setEditPassword("");
   };
 
   const handleSaveEdit = async () => {
-    if (!authHeaders || !editingId) return;
+    if (!editing) return;
+    const nextEmail = editEmail.trim();
+    if (!EMAIL_PATTERN.test(nextEmail)) return toast.error("Enter a valid email address");
+    if (editPassword && editPassword.length < 8) return toast.error("Password must be at least 8 characters");
+    if (editRole === "vendor" && !editVendorId) return toast.error("Select a vendor for this account");
 
-    const payload = {
-      role: editRole,
-      email: editEmail.trim() || undefined,
-      phone: editPhone.trim() || undefined,
-      vendor_id: editRole === "vendor" ? (editVendorId || undefined) : undefined,
-      godown_id: editRole === "godam" ? (editGodownId.trim() || undefined) : undefined,
-      password: editPassword ? editPassword : undefined,
-    };
-
-    if (payload.password && payload.password.length < 8) {
-      toast.error("Password must be at least 8 characters");
-      return;
-    }
-
-    if (!payload.email && !payload.phone) {
-      toast.error("Provide email or phone");
-      return;
-    }
-
-    if (editRole === "vendor" && !payload.vendor_id) {
-      toast.error("Select vendor");
-      return;
-    }
-
-    setSavingEdit(true);
     try {
-      const res = await fetch(`${API}/api/admin/users/${editingId}`, {
-        method: "PATCH",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      await saveUser(editing.id, {
+        role: editRole,
+        email: nextEmail,
+        vendor_id: editRole === "vendor" ? editVendorId : undefined,
+        password: editPassword || undefined,
       });
-
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to update user");
-
-      toast.success("User updated");
-      setEditingId(null);
-      setEditPassword("");
+      setEditing(null);
       await loadAll();
-    } catch (err) {
-      toast.error(err.message || "Update failed");
-    } finally {
-      setSavingEdit(false);
+    } catch (_err) {
+      // useApiMutation surfaces the server message.
     }
   };
 
-  const handleDeleteUser = async (userId) => {
-    if (!authHeaders) return;
-    const ok = window.confirm("Delete this user? This will remove login + profile.");
-    if (!ok) return;
-
+  const handleDelete = async () => {
+    if (!deleting) return;
     try {
-      const res = await fetch(`${API}/api/admin/users/${userId}`, {
-        method: "DELETE",
-        headers: authHeaders,
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Failed to delete user");
-      toast.success("User deleted");
-      if (editingId === userId) setEditingId(null);
+      await removeUser(deleting.id);
+      setDeleting(null);
       await loadAll();
-    } catch (err) {
-      toast.error(err.message || "Delete failed");
+    } catch (_err) {
+      // useApiMutation surfaces the server message.
     }
   };
 
-  const handleCreateUser = async () => {
-    if (!authHeaders) return;
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    const nextEmail = email.trim();
+    if (!EMAIL_PATTERN.test(nextEmail)) return toast.error("Enter a valid email address");
+    if (password.length < 8) return toast.error("Password must be at least 8 characters");
+    if (role === "vendor" && !vendorId) return toast.error("Select a vendor for this account");
 
-    const payload = {
-      role,
-      password,
-      email: email.trim() || undefined,
-      phone: phone.trim() || undefined,
-      vendor_id: role === "vendor" ? vendorId : undefined,
-      godown_id: role === "godam" ? (godownId.trim() || undefined) : undefined,
-    };
-
-    if (!payload.password || payload.password.length < 8) {
-      toast.error("Password must be at least 8 characters");
-      return;
-    }
-
-    if (!payload.email && !payload.phone) {
-      toast.error("Provide email or phone");
-      return;
-    }
-
-    if (role === "vendor" && !payload.vendor_id) {
-      toast.error("Select vendor");
-      return;
-    }
-
-    if (role === "godam" && payload.vendor_id) {
-      toast.error("Godam user cannot have vendor");
-      return;
-    }
-
-    setSubmitting(true);
     try {
-      const res = await fetch(`${API}/api/admin/users`, {
-        method: "POST",
-        headers: { ...authHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      await addUser({
+        role,
+        email: nextEmail,
+        password,
+        vendor_id: role === "vendor" ? vendorId : undefined,
       });
-
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to create user");
-
-      toast.success("User created");
       setEmail("");
-      setPhone("");
       setPassword("");
-      setVendorId(null);
-      setGodownId("");
-
+      setVendorId("");
       await loadAll();
       setActiveTab("users");
-    } catch (err) {
-      toast.error(err.message || "Create user failed");
-    } finally {
-      setSubmitting(false);
+    } catch (_err) {
+      // useApiMutation surfaces the server message.
     }
   };
 
-  if (loading)
+  const headerActions = (
+    <Button variant="ghost" size="sm" onClick={logout} aria-label="Log out" className="gt-header-logout">
+      <LogOut aria-hidden="true" /> <span className="gt-header-logout__text">Log out</span>
+    </Button>
+  );
+
+  const navigationItems = [
+    { value: "users", label: "Users", icon: <Users className="h-5 w-5" /> },
+    { value: "create", label: "Add user", accessibleLabel: "Add user", icon: <UserPlus className="h-5 w-5" /> },
+    { value: "audit", label: "Activity", accessibleLabel: "Activity log", icon: <ScrollText className="h-5 w-5" /> },
+  ];
+
+  if (loading && !data) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center">
-        <div className="text-gray-500">Loading admin panel…</div>
-      </div>
+      <RoleLayout role="admin" headerActions={headerActions}>
+        <LoadingState variant="spinner" label="Loading administration" />
+      </RoleLayout>
     );
+  }
+
+  if (error && !data) {
+    const bypassDisabled = devAdminBypass && String(error?.message || "").toLowerCase().includes("dev admin bypass");
+    return (
+      <RoleLayout role="admin" headerActions={headerActions}>
+        <ErrorState
+          error={bypassDisabled ? "Development admin access is turned off on the server. Sign in with an administrator account." : error}
+          onRetry={loadAll}
+          retrying={loading}
+        />
+      </RoleLayout>
+    );
+  }
 
   return (
-    <div className="min-h-[100dvh] bg-gray-50 flex flex-col overflow-x-hidden">
-      <div className="sticky top-0 z-40 bg-white px-4 py-4 flex justify-between items-center shadow-sm">
-        <div>
-          <h1 className="text-xl font-bold tracking-wide text-emerald-600">
-            GT<span className="text-gray-800">C</span>
-          </h1>
-          <p className="text-xs text-gray-600 mt-1 font-medium">Powered By ScrapCo.</p>
-        </div>
+    <RoleLayout
+      role="admin"
+      headerActions={headerActions}
+      navItems={navigationItems}
+      activeNav={activeTab}
+      onNavigate={setActiveTab}
+      contentWidth="wide"
+      sectionKey={`admin:${activeTab}`}
+    >
+      <div className="gt-vendor">
+        {activeTab === "users" ? (
+          <section className="gt-panel" aria-labelledby="users-title">
+            <header className="gt-panel__head">
+              <div>
+                <h2 id="users-title" className="gt-panel__title">Users</h2>
+                <p className="gt-muted">{profiles.length} accounts can sign in to this system.</p>
+              </div>
+              <Button variant="outline" onClick={loadAll} disabled={loading}>Refresh</Button>
+            </header>
 
-        <Button variant="ghost" size="icon" onClick={logout} aria-label="Logout">
-          <LogOut className="h-5 w-5" />
-        </Button>
+            {profiles.length === 0 ? (
+              <EmptyState icon={Users} title="No users yet" message="Add a user to get started." />
+            ) : (
+              <>
+                <ul className="gt-users">
+                  {pagedProfiles.map((p) => (
+                    <li key={p.id} className="gt-user">
+                      <span className="gt-avatar gt-avatar--sm" aria-hidden="true">
+                        {String(p.email || "?").charAt(0).toUpperCase()}
+                      </span>
+                      <div className="gt-user__main">
+                        <div className="gt-user__email">{p.email || "No email"}</div>
+                        <div className="gt-user__meta">
+                          <span className="gt-pill" data-tone={p.role === "admin" ? "danger" : p.role === "vendor" ? "info" : "success"}>
+                            {roleLabel(p.role)}
+                          </span>
+                          {p.vendor_name ? <span className="gt-muted">{p.vendor_name}{p.vendor_type ? ` · ${p.vendor_type}` : ""}</span> : null}
+                          {p.role === "godam" && p.godown_name ? <span className="gt-muted">{p.godown_name}</span> : null}
+                        </div>
+                      </div>
+                      <div className="gt-user__actions">
+                        <Button size="sm" variant="outline" onClick={() => openEdit(p)} aria-label={`Edit ${p.email || "user"}`}>
+                          <Pencil aria-hidden="true" /> <span className="gt-user__btn-text">Edit</span>
+                        </Button>
+                        <Button size="sm" variant="outline" className="gt-btn-danger-outline" onClick={() => setDeleting(p)} aria-label={`Delete ${p.email || "user"}`}>
+                          <Trash2 aria-hidden="true" /> <span className="gt-user__btn-text">Delete</span>
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <CollectionPagination {...profilesPagination} label="Users" />
+              </>
+            )}
+          </section>
+        ) : null}
+
+        {activeTab === "create" ? (
+          <section className="gt-panel gt-panel--narrow" aria-labelledby="create-title">
+            <header className="gt-panel__head">
+              <div>
+                <h2 id="create-title" className="gt-panel__title">Add user</h2>
+                <p className="gt-muted">The user signs in with this email address and password.</p>
+              </div>
+            </header>
+            <form className="gt-form" onSubmit={handleCreate} noValidate>
+              <div className="gt-field">
+                <Label htmlFor="create-role">Role</Label>
+                <RoleSelect id="create-role" value={role} onChange={(v) => { setRole(v); if (v !== "vendor") setVendorId(""); }} />
+              </div>
+              {role === "vendor" ? (
+                <div className="gt-field">
+                  <Label htmlFor="create-vendor">Vendor</Label>
+                  <VendorSelect id="create-vendor" value={vendorId} onChange={setVendorId} vendors={vendors} />
+                </div>
+              ) : null}
+              <div className="gt-field">
+                <Label htmlFor="create-email">Email address</Label>
+                <Input id="create-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@gmail.com" />
+              </div>
+              <div className="gt-field">
+                <Label htmlFor="create-password">Password</Label>
+                <Input id="create-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 8 characters" />
+              </div>
+              <Button type="submit" className="gt-btn-lg" disabled={creating}>
+                <UserPlus aria-hidden="true" /> {creating ? "Creating…" : "Create user"}
+              </Button>
+            </form>
+          </section>
+        ) : null}
+
+        {activeTab === "audit" ? (
+          <section className="gt-panel" aria-labelledby="audit-title">
+            <header className="gt-panel__head">
+              <div>
+                <h2 id="audit-title" className="gt-panel__title">Activity log</h2>
+                <p className="gt-muted">Recent administrative actions.</p>
+              </div>
+              <Button variant="outline" onClick={loadAll} disabled={loading}>Refresh</Button>
+            </header>
+            {audit.length === 0 ? (
+              <EmptyState icon={ScrollText} title="No activity yet" message="Administrative actions will appear here." />
+            ) : (
+              <>
+                <ul className="gt-users">
+                  {pagedAudit.map((a) => (
+                    <li key={a.id} className="gt-user">
+                      <div className="gt-user__main">
+                        <div className="gt-user__email">{auditLabel(a.action)}</div>
+                        <div className="gt-user__meta">
+                          {a.details?.email ? <span className="gt-muted">{a.details.email}</span> : null}
+                          <span className="gt-muted">{formatTime(a.created_at)}</span>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <CollectionPagination {...auditPagination} label="Activity log" />
+              </>
+            )}
+          </section>
+        ) : null}
       </div>
 
-      <div className="flex-1 p-4 app-content-safe-bottom">
-        <div className="max-w-5xl mx-auto space-y-4">
-          {activeTab === "users" ? (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle className="text-base">Users</CardTitle>
-                <Button variant="outline" size="sm" onClick={loadAll}>
-                  Refresh
-                </Button>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs sm:text-sm">
-                    <thead>
-                      <tr className="text-left border-b border-gray-200">
-                        <th className="py-2 pr-3">Role</th>
-                        <th className="py-2 pr-3">Email</th>
-                        <th className="py-2 pr-3">Phone</th>
-                        <th className="py-2 pr-3">Godown</th>
-                        <th className="py-2">Vendor</th>
-                        <th className="py-2 pl-3">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {profiles.length === 0 ? (
-                        <tr>
-                          <td className="py-3 text-gray-600" colSpan={4}>
-                            No users
-                          </td>
-                        </tr>
-                      ) : (
-                        profiles.map((p) => (
-                          <tr key={p.id} className="border-b border-gray-100 align-top">
-                            <td className="py-2 pr-3">
-                              {editingId === p.id ? (
-                                <Select value={editRole} onValueChange={setEditRole}>
-                                  <SelectTrigger className="h-8">
-                                    <SelectValue placeholder="Role" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="vendor">Vendor</SelectItem>
-                                    <SelectItem value="godam">Godam</SelectItem>
-                                    <SelectItem value="admin">Admin</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              ) : (
-                                String(p.role || "").toUpperCase()
-                              )}
-                            </td>
-                            <td className="py-2 pr-3">
-                              {editingId === p.id ? (
-                                <Input className="h-8" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
-                              ) : (
-                                p.email || "-"
-                              )}
-                            </td>
-                            <td className="py-2 pr-3">
-                              {editingId === p.id ? (
-                                <Input className="h-8" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
-                              ) : (
-                                p.phone || "-"
-                              )}
-                            </td>
-                            <td className="py-2 pr-3">
-                              {editingId === p.id ? (
-                                <Input
-                                  className="h-8"
-                                  value={editGodownId}
-                                  onChange={(e) => setEditGodownId(e.target.value)}
-                                  placeholder="godown uuid"
-                                  disabled={editRole !== "godam"}
-                                />
-                              ) : (
-                                p.godown_id || "-"
-                              )}
-                            </td>
-                            <td className="py-2">
-                              {editingId === p.id ? (
-                                <Select
-                                  value={editVendorId ? String(editVendorId) : ""}
-                                  onValueChange={(v) => setEditVendorId(String(v))}
-                                >
-                                  <SelectTrigger className="h-8" disabled={editRole !== "vendor"}>
-                                    <SelectValue placeholder="Vendor" />
-                                  </SelectTrigger>
-                                  <SelectContent className="max-h-60 overflow-y-auto">
-                                    {vendorOptions.map((v) => (
-                                      <SelectItem key={String(v.vendor_id)} value={String(v.vendor_id)}>
-                                        {v.vendor_name} ({v.vendor_type})
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              ) : (
-                                p.vendor_name ? `${p.vendor_name} (${p.vendor_type || ""})` : "-"
-                              )}
-                            </td>
-                            <td className="py-2 pl-3 whitespace-nowrap">
-                              {editingId === p.id ? (
-                                <div className="flex gap-2">
-                                  <Button size="sm" onClick={handleSaveEdit} disabled={savingEdit}>
-                                    {savingEdit ? "Saving..." : "Save"}
-                                  </Button>
-                                  <Button size="sm" variant="outline" onClick={cancelEdit}>
-                                    Cancel
-                                  </Button>
-                                </div>
-                              ) : (
-                                <div className="flex gap-2">
-                                  <Button size="sm" variant="outline" onClick={() => startEdit(p)}>
-                                    Edit
-                                  </Button>
-                                  <Button size="sm" variant="destructive" onClick={() => handleDeleteUser(p.id)}>
-                                    Delete
-                                  </Button>
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+      <Dialog open={Boolean(editing)} onOpenChange={(open) => (!open && !saving ? setEditing(null) : null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit user</DialogTitle>
+            <DialogDescription>Change the role, email address or password.</DialogDescription>
+          </DialogHeader>
+          <div className="gt-form">
+            <div className="gt-field">
+              <Label htmlFor="edit-role">Role</Label>
+              <RoleSelect id="edit-role" value={editRole} onChange={setEditRole} />
+            </div>
+            {editRole === "vendor" ? (
+              <div className="gt-field">
+                <Label htmlFor="edit-vendor">Vendor</Label>
+                <VendorSelect id="edit-vendor" value={editVendorId} onChange={setEditVendorId} vendors={vendors} />
+              </div>
+            ) : null}
+            <div className="gt-field">
+              <Label htmlFor="edit-email">Email address</Label>
+              <Input id="edit-email" type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
+            </div>
+            <div className="gt-field">
+              <Label htmlFor="edit-password">New password (optional)</Label>
+              <Input id="edit-password" type="password" autoComplete="new-password" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Leave empty to keep the current one" />
+            </div>
+            <div className="gt-dialog-actions">
+              <Button variant="outline" onClick={() => setEditing(null)} disabled={saving}>Cancel</Button>
+              <Button onClick={handleSaveEdit} disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-                  {editingId ? (
-                    <div className="mt-3">
-                      <div className="text-xs text-gray-600 mb-1">Reset Password (optional)</div>
-                      <Input
-                        value={editPassword}
-                        onChange={(e) => setEditPassword(e.target.value)}
-                        placeholder="minimum 8 characters"
-                        type="password"
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              </CardContent>
-            </Card>
-          ) : null}
-
-          {activeTab === "create" ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Create User</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <div className="text-xs text-gray-600">Role</div>
-                    <Select value={role} onValueChange={setRole}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select role" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="vendor">Vendor</SelectItem>
-                        <SelectItem value="godam">Godam</SelectItem>
-                        <SelectItem value="admin">Admin</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {role === "vendor" ? (
-                    <div className="space-y-1">
-                      <div className="text-xs text-gray-600">Vendor</div>
-                      <Select
-                        value={vendorId ? String(vendorId) : ""}
-                        onValueChange={(v) => setVendorId(String(v))}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select vendor" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-60 overflow-y-auto">
-                          {vendorOptions.map((v) => (
-                            <SelectItem key={String(v.vendor_id)} value={String(v.vendor_id)}>
-                              {v.vendor_name} ({v.vendor_type})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ) : null}
-
-                  {role === "godam" ? (
-                    <div className="space-y-1">
-                      <div className="text-xs text-gray-600">Godown (optional)</div>
-                      <Input value={godownId} onChange={(e) => setGodownId(e.target.value)} placeholder="godown uuid" />
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <div className="text-xs text-gray-600">Email (optional)</div>
-                    <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com" />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-xs text-gray-600">Phone (optional)</div>
-                    <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="9876543210" />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="text-xs text-gray-600">Password</div>
-                  <Input
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="minimum 8 characters"
-                    type="password"
-                  />
-                </div>
-
-                <Button onClick={handleCreateUser} disabled={submitting} className="w-full">
-                  {submitting ? "Creating..." : "Create User"}
-                </Button>
-              </CardContent>
-            </Card>
-          ) : null}
-
-          {activeTab === "audit" ? (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle className="text-base">Audit</CardTitle>
-                <Button variant="outline" size="sm" onClick={loadAll}>
-                  Refresh
-                </Button>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs sm:text-sm">
-                    <thead>
-                      <tr className="text-left border-b border-gray-200">
-                        <th className="py-2 pr-3">Time</th>
-                        <th className="py-2 pr-3">Action</th>
-                        <th className="py-2">Target</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {audit.length === 0 ? (
-                        <tr>
-                          <td className="py-3 text-gray-600" colSpan={3}>
-                            No audit entries
-                          </td>
-                        </tr>
-                      ) : (
-                        audit.map((a) => (
-                          <tr key={a.id} className="border-b border-gray-100 align-top">
-                            <td className="py-2 pr-3 whitespace-nowrap">
-                              {String(a.created_at || "").replace("T", " ").slice(0, 19)}
-                            </td>
-                            <td className="py-2 pr-3">{a.action}</td>
-                            <td className="py-2">
-                              {a.target_table ? `${a.target_table}` : "-"}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="app-bottom-nav fixed bottom-0 left-0 right-0 z-40 bg-white border-t shadow-md">
-        <div className="h-full flex items-center justify-around px-2">
-          <NavBtn
-            active={activeTab === "users"}
-            onClick={() => setActiveTab("users")}
-            icon={<Users className="h-5 w-5" />}
-            label="Users"
-          />
-          <NavBtn
-            active={activeTab === "create"}
-            onClick={() => setActiveTab("create")}
-            icon={<UserPlus className="h-5 w-5" />}
-            label="Create"
-          />
-          <NavBtn
-            active={activeTab === "audit"}
-            onClick={() => setActiveTab("audit")}
-            icon={<ScrollText className="h-5 w-5" />}
-            label="Audit"
-          />
-        </div>
-      </div>
-    </div>
+      <Dialog open={Boolean(deleting)} onOpenChange={(open) => (!open && !removing ? setDeleting(null) : null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete this user?</DialogTitle>
+            <DialogDescription>
+              {deleting?.email || "This user"} will no longer be able to sign in. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="gt-dialog-actions">
+            <Button variant="outline" onClick={() => setDeleting(null)} disabled={removing}>Cancel</Button>
+            <Button variant="destructive" onClick={handleDelete} disabled={removing}>{removing ? "Deleting…" : "Delete user"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </RoleLayout>
   );
 }

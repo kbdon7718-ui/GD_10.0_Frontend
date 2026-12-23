@@ -6,7 +6,8 @@ import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
-import { useData } from '../../utils/dataContext';
+import { useTemporaryLocalPartnership } from '../../utils/temporaryLocalPartnershipContext';
+// Temporary local-only state: no partnership backend contract exists, so changes reset on reload.
 import { toast } from 'sonner';
 import { Plus, Pencil, Trash2, Save, X, Users2, TrendingDown } from 'lucide-react';
 import { useSubmitOnce } from '../../utils/useSubmitOnce';
@@ -16,7 +17,7 @@ export function PartnershipManager() {
   const { 
     partners, addPartner, updatePartner, deletePartner,
     partnerWithdrawals, addPartnerWithdrawal, updatePartnerWithdrawal, deletePartnerWithdrawal
-  } = useData();
+  } = useTemporaryLocalPartnership();
   
   const [activeTab, setActiveTab] = useState('partners');
   const [isAddingPartner, setIsAddingPartner] = useState(false);
@@ -139,6 +140,9 @@ export function PartnershipManager() {
 
   return (
     <div className="space-y-6">
+      <p className="text-xs text-amber-700 dark:text-amber-300" role="status">
+        Temporary local-only partnership data. Changes reset when the app reloads because no backend endpoint exists yet.
+      </p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card>
           <CardHeader className="pb-2">

@@ -1,0 +1,53 @@
+import { getApiBaseUrl } from "../utils/apiBaseUrl";
+import { buildUrl } from "../utils/apiClient";
+import { getData, postData, withScope } from "./domain";
+
+export async function getVendorProfile(options) {
+  const response = await getData("/api/vendor/me", undefined, options);
+  return { vendor: response?.vendor || null, profile: response?.profile || null };
+}
+
+export async function getVendorLedger(params = {}, options) {
+  const response = await getData("/api/vendor/ledger", withScope(params), options);
+  return {
+    ledger: Array.isArray(response?.ledger) ? response.ledger : [],
+    outstanding: Number(response?.outstanding || 0),
+  };
+}
+
+export async function getVendorRates(options) {
+  const response = await getData("/api/vendor/rates", undefined, options);
+  return Array.isArray(response?.rates) ? response.rates : Array.isArray(response) ? response : [];
+}
+
+export async function getVendorDashboardData(options) {
+  const [{ vendor, profile }, ledgerData, rates] = await Promise.all([
+    getVendorProfile(options),
+    getVendorLedger({}, options),
+    getVendorRates(options),
+  ]);
+  return { vendor, vendorProfile: profile, ...ledgerData, rates };
+}
+
+export async function getPendingVendorOffers(vendorId, options) {
+  const response = await getData("/api/vendor/pending-offers", { vendor_id: vendorId }, options);
+  return Array.isArray(response?.offers) ? response.offers : Array.isArray(response) ? response : [];
+}
+
+export const sendVendorLiveLocation = (payload, options) =>
+  postData("/api/vendor/live-location", payload, options);
+export const acceptVendorOffer = (payload, options) => postData("/api/vendor/accept", payload, options);
+export const rejectVendorOffer = (payload, options) => postData("/api/vendor/reject", payload, options);
+export const markVendorOnTheWay = (payload, options) => postData("/api/vendor/on-the-way", payload, options);
+export const markVendorPickupDone = (payload, options) => postData("/api/vendor/pickup-done", payload, options);
+export const completeVendorPickup = (payload, options) => postData("/api/vendor/complete", payload, options);
+export const setVendorAvailability = (payload, options) => postData("/api/vendor/availability", payload, options);
+
+export async function getVendorPushPublicKey(options) {
+  const response = await getData("/api/vendor/push/public-key", undefined, options);
+  return response?.publicKey || null;
+}
+export const subscribeVendorPush = (payload, options) =>
+  postData("/api/vendor/push/subscribe", payload, options);
+
+export const getVendorOfferReceiverUrl = () => buildUrl(getApiBaseUrl(), "/api/offer");

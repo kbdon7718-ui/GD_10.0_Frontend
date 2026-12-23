@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Card,
   CardContent,
@@ -17,18 +17,24 @@ import {
   TableHeader,
   TableRow,
 } from "../ui/table";
-import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Save, X } from "lucide-react";
+import { addTruck, deleteTruck, listTrucks, updateTruck } from "../../api/truck";
+import { EmptyState } from "../ui/empty-state";
+import { ErrorState } from "../ui/error-state";
+import { LoadingState } from "../ui/loading-state";
 import { useSubmitOnce } from "../../utils/useSubmitOnce";
 import { formatDate } from "../../utils/dateFormat";
+import { useApiMutation, useApiResource } from "../../utils/useApiResource";
 import { useMediaQuery } from "../../utils/useMediaQuery";
-import { getApiBaseUrl } from "../../utils/apiBaseUrl";
 
 
 export function TruckDriverManager() {
-  const API_URL = getApiBaseUrl();
   const isDesktop = useMediaQuery("(min-width: 768px)");
-  const [truckRecords, setTruckRecords] = useState([]);
+  const trucksResource = useApiResource(listTrucks);
+  const today = new Date().toISOString().split("T")[0];
+  const truckRecords = (trucksResource.data?.trucks || []).filter(
+    (truck) => truck.date?.split("T")[0] === today
+  );
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
@@ -43,35 +49,18 @@ export function TruckDriverManager() {
     amountPaid: 0,
   });
 
-  const company_id = "2f762c5e-5274-4a65-aa66-15a7642a1608";
-  const godown_id = "fbf61954-4d32-4cb4-92ea-d0fe3be01311";
-
-  // ✅ Fetch existing truck records
-  const fetchTruckRecords = async () => {
-  try {
-    const res = await fetch(
-      `${API_URL}/api/truck/all?company_id=${company_id}&godown_id=${godown_id}`
-    );
-    const data = await res.json();
-
-    if (data.success) {
-      const today = new Date().toISOString().split("T")[0];
-
-      const todaysRecords = data.trucks.filter(
-        (t) => t.date.split("T")[0] === today
-      );
-
-      setTruckRecords(todaysRecords);
-    } else toast.error("Failed to fetch records");
-  } catch (err) {
-    toast.error("Error connecting to backend");
-    console.error(err);
-  }
-};
-
-  useEffect(() => {
-    fetchTruckRecords();
-  }, []);
+  const { mutate: saveTruck } = useApiMutation(
+    ({ id, record }) => (id ? updateTruck(id, record) : addTruck(record)),
+    {
+      successMessage: (_result, { id }) =>
+        id ? "Record updated!" : "Record added!",
+      refreshOnSuccess: false,
+    }
+  );
+  const { mutate: removeTruck, loading: deleting } = useApiMutation(deleteTruck, {
+    successMessage: "Record deleted!",
+    refreshOnSuccess: false,
+  });
 
   const resetForm = () => {
     setFormData({
@@ -90,7 +79,7 @@ export function TruckDriverManager() {
 
   const [isSubmitting, wrap] = useSubmitOnce();
 
-  // ✅ Add or Update Record
+  // Add or update a record through the truck domain wrapper.
   const handleSubmit = wrap(async (e) => {
     e.preventDefault();
     const returnAmount =
@@ -99,8 +88,6 @@ export function TruckDriverManager() {
       parseFloat(formData.miscellaneous || 0);
 
     const record = {
-      company_id,
-      godown_id,
       date: formData.date,
       driver_name: formData.driverName,
       vehicle_number: formData.vehicleNumber,
@@ -113,27 +100,13 @@ export function TruckDriverManager() {
     };
 
     try {
-      const method = editingId ? "PUT" : "POST";
-      const url = editingId
-        ? `${API_URL}/api/truck/update/${editingId}`
-        : `${API_URL}/api/truck/add`;
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(record),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        toast.success(editingId ? "Record updated!" : "Record added!");
-        fetchTruckRecords();
-        resetForm();
-      } else toast.error(data.error || "Failed to save record");
-    } catch (err) {
-      toast.error("Error connecting to backend");
+      await saveTruck({ id: editingId, record });
+      resetForm();
+      await trucksResource.refetch();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
-  };
+  });
 
   const handleEdit = (record) => {
     setFormData({
@@ -153,13 +126,10 @@ export function TruckDriverManager() {
   const handleDelete = async (id) => {
     if (!window.confirm("Are you sure you want to delete this record?")) return;
     try {
-      const res = await fetch(`${API_URL}/api/truck/delete/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        toast.success("Record deleted!");
-        fetchTruckRecords();
-      } else toast.error("Failed to delete record");
-    } catch (err) {
-      toast.error("Error deleting record");
+      await removeTruck(id);
+      await trucksResource.refetch();
+    } catch (_error) {
+      // useApiMutation surfaces the normalized server message.
     }
   };
 
@@ -182,7 +152,7 @@ export function TruckDriverManager() {
           </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent aria-busy={deleting}>
           {isAdding && (
             <form onSubmit={handleSubmit} className="space-y-4 mb-6 p-4 bg-gray-50 rounded-lg">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -259,7 +229,7 @@ export function TruckDriverManager() {
                 <div className="md:col-span-3">
                   <Label>Return Amount (₹)</Label>
                   <div className="p-2 bg-green-50 rounded border border-green-200">
-                    <p className="text-green-700 font-semibold">
+                    <p className="text-primary font-semibold">
                       ₹
                       {(
                         formData.amountPaid -
@@ -283,7 +253,20 @@ export function TruckDriverManager() {
           )}
 
           {/* Records Section */}
-          {isDesktop ? (
+          {trucksResource.loading ? (
+            <LoadingState label="Loading truck records" />
+          ) : trucksResource.error ? (
+            <ErrorState
+              error={trucksResource.error}
+              onRetry={trucksResource.refetch}
+              retrying={trucksResource.loading}
+            />
+          ) : truckRecords.length === 0 ? (
+            <EmptyState
+              title="No truck records yet"
+              message="Add a truck entry to track today's trips and balances."
+            />
+          ) : isDesktop ? (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { AlertCircle, BookOpen, Eye, EyeOff, Loader2, Lock, LogIn, Mail, MapPin, Smartphone } from "lucide-react";
+import { AlertCircle, BookOpen, Eye, EyeOff, Loader2, Lock, LogIn, Mail, MapPin, Smartphone, UserPlus } from "lucide-react";
+import { VendorApplyForm, VendorApplyThanks } from "./VendorApplyForm";
 
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -23,6 +24,8 @@ export function Login({ expectedRole = null, onSwitchMode }) {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [view, setView] = useState("signin"); // signin | apply | applied
+  const [appliedAs, setAppliedAs] = useState("");
   const { login } = useAuth();
 
   const isAdminMode = expectedRole === "admin";
@@ -82,6 +85,19 @@ export function Login({ expectedRole = null, onSwitchMode }) {
 
         <div className="gt-login">
           <div className="gt-login__card">
+            {view === "apply" ? (
+              <VendorApplyForm
+                onBack={() => setView("signin")}
+                onApplied={(appliedEmail) => {
+                  setAppliedAs(appliedEmail);
+                  setEmail(appliedEmail);
+                  setView("applied");
+                }}
+              />
+            ) : view === "applied" ? (
+              <VendorApplyThanks email={appliedAs} onDone={() => setView("signin")} />
+            ) : (
+            <>
             <header className="gt-login__head">
               <h1 className="gt-login__title">{isAdminMode ? "Admin sign in" : "Sign in"}</h1>
               <p className="gt-muted">
@@ -161,11 +177,22 @@ export function Login({ expectedRole = null, onSwitchMode }) {
               <p className="gt-form__hint">Forgot your password? Ask your administrator to reset it.</p>
             </form>
 
+            {!isAdminMode ? (
+              <div className="gt-signup-cta">
+                <span className="gt-muted">New vendor?</span>
+                <Button type="button" variant="outline" className="gt-btn-lg w-full" onClick={() => setView("apply")}>
+                  <UserPlus aria-hidden="true" /> Create a vendor account
+                </Button>
+              </div>
+            ) : null}
+
             {typeof onSwitchMode === "function" ? (
               <button type="button" className="gt-login__switch" onClick={onSwitchMode}>
                 {isAdminMode ? "Back to standard sign in" : "Administrator sign in"}
               </button>
             ) : null}
+            </>
+            )}
           </div>
         </div>
       </main>

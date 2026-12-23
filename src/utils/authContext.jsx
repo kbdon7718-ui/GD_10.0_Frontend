@@ -32,6 +32,7 @@ export function normalizeRole(rawRole) {
   if (r === "godam") return "owner";
   if (r === "admin") return "admin";
   if (r === "vendor") return "vendor";
+  if (r === "applicant") return "applicant";
   if (r === "manager") return "manager";
   if (r === "owner") return "owner";
   // Empty / unknown -> documented default (preserves existing behavior).

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Toaster } from "./components/ui/sonner";
 
 import { Login } from "./components/Owner/Login";
+import { ApplicationStatus } from "./components/Owner/ApplicationStatus";
 import { BrandMark } from "./components/BrandMark";
 import { Navigate, Route, Routes } from "react-router-dom";
 
@@ -63,6 +64,7 @@ function AppContent() {
       />
     );
   }
+  if (role === "applicant") return <ApplicationStatus />;
   if (role === "vendor") return <VendorDashboard />;
   if (role === "admin") return <AdminDashboard />;
 

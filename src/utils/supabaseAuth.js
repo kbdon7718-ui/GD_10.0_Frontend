@@ -1,9 +1,11 @@
 import { supabase } from "./supabaseClient";
+import { getMyApplication } from "../api/partner";
 
 const normalizeRole = (role) => {
   const r = String(role || "").toLowerCase();
   if (r === "admin") return "admin";
   if (r === "vendor") return "vendor";
+  if (r === "applicant") return "applicant";
   if (r === "godam") return "owner";
   if (r === "manager") return "manager";
   return "owner";
@@ -33,15 +35,23 @@ const getProfileRole = async (userId) => {
   // If profile exists but role is empty, default owner.
   if (tryById?.data || tryByUserId?.data) return "owner";
 
+  // No profile yet: a self-registered vendor waiting for staff review.
+  try {
+    const application = await getMyApplication();
+    if (application) return "applicant";
+  } catch (_e) {
+    // fall through: treat as no profile
+  }
+
   return null;
 };
 
 function friendlyAuthError(error) {
   const message = String(error?.message || "");
   if (/invalid login credentials/i.test(message)) {
-    return "Wrong email/phone or password. Please check and try again.";
+    return "Wrong email or password. Please check and try again.";
   }
-  if (/email not confirmed/i.test(message)) return "Your email is not confirmed yet. Contact your admin.";
+  if (/email not confirmed/i.test(message)) return "Your email is not confirmed yet. Check your inbox for the confirmation link.";
   if (/failed to fetch|network/i.test(message)) return "No internet connection. Please try again.";
   return message || "Login failed";
 }
@@ -79,7 +89,8 @@ export async function loginWithIdentifier(identifier, password) {
 
   const role = await getProfileRole(user.id);
   if (!role) {
-    return { ok: false, error: "Profile not found" };
+    await supabase.auth.signOut().catch(() => {});
+    return { ok: false, error: "This account has no access yet. Contact your administrator." };
   }
 
   const redirectTo = role === "admin" ? "admin" : role === "vendor" || role === "manager" ? "vendor" : "owner";

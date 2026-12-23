@@ -58,7 +58,7 @@ function isProductionEnvironment() {
 }
 
 function getDevelopmentFallbacks() {
-  if (isProductionEnvironment()) return [];
+  if (isProductionEnvironment()) return [PRODUCTION_API];
 
   return [
     normalizeBaseUrl(getLocalCandidateBaseUrl()),
@@ -66,13 +66,17 @@ function getDevelopmentFallbacks() {
   ].filter(Boolean);
 }
 
+// Deployed GD backend. Used by production builds when the host (e.g. Vercel)
+// does not provide VITE_API_URL: the frontend host has no /api routes, so a
+// same-origin fallback would 404 and vendors would never see pickup requests.
+const PRODUCTION_API = "https://gd-10-0-backend-1.onrender.com";
+
 export function getApiBaseUrl() {
   // Environment configuration wins, followed by an explicit runtime override.
   const configured = [getEnvApiBaseUrl(), getStoredApiBaseUrl()].find(Boolean);
   if (configured) return configured;
 
-  // A localhost fallback is development-only. Production deliberately returns
-  // an empty base so requests remain same-origin unless VITE_API_URL is set.
+  if (isProductionEnvironment()) return PRODUCTION_API;
   return getDevelopmentFallbacks()[0] || "";
 }
 

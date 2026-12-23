@@ -34,6 +34,16 @@ export async function getPendingVendorOffers(vendorId, options) {
   return Array.isArray(response?.offers) ? response.offers : Array.isArray(response) ? response : [];
 }
 
+/** Accepted (active) and finished (history) pickups for the signed-in vendor. */
+export async function getVendorPickups(options) {
+  const response = await getData("/api/vendor/pickups", undefined, options);
+  return {
+    active: Array.isArray(response?.active) ? response.active : [],
+    history: Array.isArray(response?.history) ? response.history : [],
+    available: response?.available !== false,
+  };
+}
+
 export const sendVendorLiveLocation = (payload, options) =>
   postData("/api/vendor/live-location", payload, options);
 export const acceptVendorOffer = (payload, options) => postData("/api/vendor/accept", payload, options);

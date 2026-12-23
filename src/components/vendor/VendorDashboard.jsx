@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   BadgePercent,
@@ -35,6 +35,15 @@ const money = (value) => {
   return `${n < 0 ? "-" : ""}₹${abs}`;
 };
 
+// Ledger balance is godown-centric: purchases from the vendor push it below
+// zero (the godown owes the vendor), payments to the vendor push it up.
+function balanceInfo(value) {
+  const n = Number(value || 0);
+  if (Math.abs(n) < 0.005) return { label: "Settled", amount: money(0), tone: "default" };
+  if (n < 0) return { label: "Due to you", amount: money(Math.abs(n)), tone: "success" };
+  return { label: "Advance received", amount: money(n), tone: "warn" };
+}
+
 function greeting() {
   const h = new Date().getHours();
   if (h < 12) return "Good morning";
@@ -66,8 +75,8 @@ function RatesView({ rates }) {
     <section className="gt-panel" aria-labelledby="rates-title">
       <header className="gt-panel__head">
         <div>
-          <h2 id="rates-title" className="gt-panel__title">Today&apos;s rates</h2>
-          <p className="gt-muted">Price per kg for each scrap type.</p>
+          <h2 id="rates-title" className="gt-panel__title">Your rates</h2>
+          <p className="gt-muted">What the godown pays you per kg for each scrap type.</p>
         </div>
       </header>
       <div className="gt-search">
@@ -118,9 +127,9 @@ function SaleView({ ledger, outstanding }) {
           <h2 id="sale-title" className="gt-panel__title">Sale &amp; payments</h2>
           <p className="gt-muted">Your account with the godown.</p>
         </div>
-        <div className="gt-balance">
-          <span className="gt-muted-label">Outstanding</span>
-          <strong>{money(outstanding)}</strong>
+        <div className="gt-balance" data-tone={balanceInfo(outstanding).tone}>
+          <span className="gt-muted-label">{balanceInfo(outstanding).label}</span>
+          <strong>{balanceInfo(outstanding).amount}</strong>
         </div>
       </header>
 
@@ -146,8 +155,8 @@ function SaleView({ ledger, outstanding }) {
                       <strong>{money(row.amount)}</strong>
                     </div>
                     <div>
-                      <span className="gt-muted-label">Balance</span>
-                      <strong>{money(row.balance)}</strong>
+                      <span className="gt-muted-label">{balanceInfo(row.balance).label}</span>
+                      <strong>{balanceInfo(row.balance).amount}</strong>
                     </div>
                   </div>
                 </li>
@@ -238,6 +247,15 @@ export function VendorDashboard() {
     }
   };
 
+  // Tell the dispatcher the saved choice when the app opens, so a vendor who
+  // went offline yesterday is not offered pickups today until they go online.
+  const syncedAvailabilityRef = useRef(null);
+  useEffect(() => {
+    if (!vendorId || syncedAvailabilityRef.current === vendorId) return;
+    syncedAvailabilityRef.current = vendorId;
+    setVendorAvailability({ vendor_id: vendorId, available }).catch(() => {});
+  }, [vendorId, available]);
+
   const headerActions = (
     <Button variant="ghost" size="sm" onClick={logout} aria-label="Log out" className="gt-header-logout">
       <LogOut aria-hidden="true" /> <span className="gt-header-logout__text">Log out</span>
@@ -258,7 +276,7 @@ export function VendorDashboard() {
       ),
     },
     { value: "rate", label: "Rates", icon: <BadgePercent className="h-5 w-5" /> },
-    { value: "sale", label: "Sale", icon: <BookOpen className="h-5 w-5" /> },
+    { value: "sale", label: "Account", accessibleLabel: "Sales and payments", icon: <BookOpen className="h-5 w-5" /> },
     { value: "profile", label: "Profile", icon: <User className="h-5 w-5" /> },
   ];
 
@@ -338,7 +356,7 @@ export function VendorDashboard() {
               <StatTile icon={<CheckCircle2 className="size-5" />} label="Done today" value={stats.doneToday} />
             </div>
             <div role="listitem">
-              <StatTile icon={<Wallet className="size-5" />} label="Outstanding" value={money(outstanding)} />
+              <StatTile icon={<Wallet className="size-5" />} label={balanceInfo(outstanding).label} value={balanceInfo(outstanding).amount} tone={balanceInfo(outstanding).tone} />
             </div>
           </div>
 

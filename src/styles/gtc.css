@@ -560,3 +560,14 @@ body {
 .gt-dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
 
 .text-primary { color: var(--primary); }
+
+/* Vendor setup prompts (location, alerts) */
+.gt-setup { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.875rem 1rem; border-radius: var(--gt-radius); background: var(--warning-surface); color: var(--warning-surface-foreground); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); }
+.gt-setup--soft { background: var(--card); color: var(--foreground); border-color: var(--border); }
+.gt-setup > svg { flex: 0 0 auto; }
+.gt-setup--soft > svg { color: var(--primary); }
+.gt-setup__title { font-weight: 700; font-size: 0.9375rem; }
+.gt-setup__text { font-size: 0.8125rem; line-height: 1.4; opacity: 0.9; }
+.gt-stat[data-tone="success"] .gt-stat__icon { background: var(--success-surface); color: var(--success-surface-foreground); }
+.gt-balance[data-tone="success"] strong { color: var(--success); }
+.gt-balance[data-tone="warn"] strong { color: var(--warning); }

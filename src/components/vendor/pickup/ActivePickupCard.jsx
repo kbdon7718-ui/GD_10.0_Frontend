@@ -93,6 +93,7 @@ export default function ActivePickupCard({
         </div>
       </dl>
       {distance != null && address ? <p className="gt-job__address">{address}</p> : null}
+      {pickup?.time_slot ? <p className="gt-job__address">Preferred time: {pickup.time_slot}</p> : null}
 
       <div className="gt-job__actions">
         {onTheWay ? (

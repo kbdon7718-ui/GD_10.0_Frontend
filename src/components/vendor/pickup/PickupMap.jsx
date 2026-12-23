@@ -8,23 +8,24 @@ import {
   History,
   Inbox,
   Locate,
-  Maximize2,
   MapPin,
+  Maximize2,
   Package,
   Scale,
   Truck,
+  XCircle,
 } from "lucide-react";
 
 import {
   acceptVendorOffer,
   getPendingVendorOffers,
   getVendorOfferReceiverUrl,
+  getVendorPickups,
   markVendorOnTheWay,
   markVendorPickupDone,
   rejectVendorOffer,
   sendVendorLiveLocation,
 } from "../../../api/vendor";
-import { listNearbyPickups, updatePickupVendorLocation } from "../../../api/pickup";
 import { ensurePushSubscription } from "../../../utils/pushNotifications";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
@@ -32,7 +33,6 @@ import { CollectionPagination, usePaginatedItems } from "../../ui/collection-pag
 import PickupOfferDialog from "./PickupOfferDialog";
 import CompletePickupDialog from "./CompletePickupDialog";
 import ActivePickupCard from "./ActivePickupCard";
-import PickupList from "./PickupList";
 import VendorPickupHeader from "./VendorPickupHeader";
 import { useNetworkStatus } from "./hooks/useNetworkStatus";
 import { useOfferCountdown } from "./hooks/useOfferCountdown";
@@ -40,10 +40,8 @@ import {
   SCRAP_FALLBACK,
   formatDateTime,
   formatDistance,
-  formatMoney,
   formatWeight,
   getAddress,
-  getAmount,
   getCoords,
   getCustomer,
   getDistanceKm,
@@ -55,36 +53,20 @@ import {
 // Google Maps implementation for the vendor home map.
 // Requires VITE_GOOGLE_MAPS_API_KEY in the frontend env.
 
-const HISTORY_LIMIT = 50;
 const OFFER_POLL_MS = 8000;
-const NEARBY_POLL_MS = 30000;
+const PICKUPS_POLL_MS = 30000;
 const LOCATION_SEND_MS = 20000;
 const INDIA_CENTER = { lat: 22.5, lng: 79 };
 
 // Marker colours (map API values, not theme colours).
-const COLORS = { offer: "#f59e0b", job: "#059669", near: "#6366f1", me: "#2563eb" };
+const COLORS = { offer: "#f59e0b", job: "#4338ca", me: "#2563eb" };
 
-function loadStored(key) {
-  const empty = { assigned: [], statuses: {}, history: [] };
-  if (!key || typeof window === "undefined") return empty;
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(key) || "null");
-    if (!parsed || typeof parsed !== "object") return empty;
-    return {
-      assigned: Array.isArray(parsed.assigned) ? parsed.assigned : [],
-      statuses: parsed.statuses && typeof parsed.statuses === "object" ? parsed.statuses : {},
-      history: Array.isArray(parsed.history) ? parsed.history.slice(0, HISTORY_LIMIT) : [],
-    };
-  } catch (_e) {
-    return empty;
-  }
-}
+const notificationsSupported = () => typeof window !== "undefined" && "Notification" in window;
 
 function isToday(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  return d.toDateString() === now.toDateString();
+  return d.toDateString() === new Date().toDateString();
 }
 
 function OfferRow({ offer, scrapNames, vendorLoc, selected, onReview, onShow }) {
@@ -92,7 +74,10 @@ function OfferRow({ offer, scrapNames, vendorLoc, selected, onReview, onShow }) 
   const customer = getCustomer(offer);
   const scrap = getScrapLabel(offer, scrapNames) || SCRAP_FALLBACK;
   const distance = getDistanceKm(offer, vendorLoc);
-  const mm = typeof secondsLeft === "number" ? `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}` : "";
+  const mm =
+    typeof secondsLeft === "number"
+      ? `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`
+      : "";
   const urgent = typeof secondsLeft === "number" && secondsLeft <= 25;
 
   return (
@@ -104,7 +89,7 @@ function OfferRow({ offer, scrapNames, vendorLoc, selected, onReview, onShow }) 
           <div className="gt-job__sub">{scrap}</div>
         </div>
         {mm ? (
-          <span className="gt-pill" data-tone={urgent ? "danger" : "warn"}>
+          <span className="gt-pill" data-tone={urgent ? "danger" : "warn"} aria-label={`${mm} left to reply`}>
             <Clock3 className="size-3.5" aria-hidden="true" /> {mm}
           </span>
         ) : null}
@@ -114,22 +99,49 @@ function OfferRow({ offer, scrapNames, vendorLoc, selected, onReview, onShow }) 
         <span><MapPin className="size-3.5" aria-hidden="true" /> {formatDistance(distance)}</span>
       </div>
       <div className="gt-offer-row__actions">
-        <Button className="flex-1" onClick={onReview}>Review &amp; accept</Button>
+        <Button className="flex-1" onClick={onReview}>Review and accept</Button>
         <Button variant="outline" onClick={onShow}>On map</Button>
       </div>
     </article>
   );
 }
 
-export default function PickupMap({ vendorId, available = true, active = true, scrapNames, onStatsChange }) {
-  const storageKey = vendorId ? `gtc:pickups:v1:${vendorId}` : null;
-  const initialStored = useMemo(() => loadStored(storageKey), [storageKey]);
+function HistoryRow({ item, scrapNames }) {
+  const customer = getCustomer(item);
+  const cancelled = item.status === "cancelled";
+  const when = item.completed_at || item.cancelled_at || item.created_at;
+  return (
+    <article className="gt-history">
+      <div className="gt-history__top">
+        <div className="min-w-0">
+          <div className="gt-job__name">{customer.display}</div>
+          <div className="gt-job__sub">{formatDateTime(when)}</div>
+        </div>
+        <span className="gt-pill" data-tone={cancelled ? "danger" : "success"}>
+          {cancelled ? <XCircle className="size-3.5" aria-hidden="true" /> : <CheckCircle2 className="size-3.5" aria-hidden="true" />}
+          {cancelled ? "Cancelled" : "Completed"}
+        </span>
+      </div>
+      <div className="gt-nearby__meta">
+        <span><Package className="size-3.5" aria-hidden="true" /> {getScrapLabel(item, scrapNames) || SCRAP_FALLBACK}</span>
+        <span><Scale className="size-3.5" aria-hidden="true" /> {formatWeight(getEstimatedQty(item))}</span>
+      </div>
+      {getAddress(item) ? <p className="gt-job__address">{getAddress(item)}</p> : null}
+      {cancelled && item.cancel_reason ? <p className="gt-job__address">Reason: {item.cancel_reason}</p> : null}
+    </article>
+  );
+}
 
+export default function PickupMap({ vendorId, available = true, active = true, scrapNames, onStatsChange }) {
   const { online } = useNetworkStatus();
+  const live = online && available;
 
   // --- state -----------------------------------------------------------------
   const [vendorLoc, setVendorLoc] = useState(null);
-  const [locationDenied, setLocationDenied] = useState(false);
+  const [locationState, setLocationState] = useState(
+    typeof navigator !== "undefined" && navigator.geolocation ? "pending" : "unsupported"
+  ); // pending | granted | denied | unsupported
+  const [locationAttempt, setLocationAttempt] = useState(0);
   const [mapState, setMapState] = useState("idle"); // idle | loading | ready | error | disabled
   const [mapError, setMapError] = useState("");
 
@@ -138,26 +150,24 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   const [offerVisualState, setOfferVisualState] = useState(null); // accepted | rejected
   const [decisionPending, setDecisionPending] = useState(false);
 
-  const [assigned, setAssigned] = useState(initialStored.assigned);
-  const [statuses, setStatuses] = useState(initialStored.statuses);
-  const [history, setHistory] = useState(initialStored.history);
+  // Pickups come from the customer system (server). Accepted offers are shown
+  // immediately (optimistic) until the server list includes them.
+  const [serverActive, setServerActive] = useState([]);
+  const [serverHistory, setServerHistory] = useState([]);
+  const [pickupsLoaded, setPickupsLoaded] = useState(false);
+  const [optimisticJobs, setOptimisticJobs] = useState([]);
+  const [statusOverride, setStatusOverride] = useState({});
   const [selectedId, setSelectedId] = useState(null);
-  const [tripPending, setTripPending] = useState(false);
+  const [tripPendingId, setTripPendingId] = useState(null);
 
   const [completing, setCompleting] = useState(null);
   const [completePending, setCompletePending] = useState(false);
   const [completeDone, setCompleteDone] = useState(false);
 
-  const [nearby, setNearby] = useState([]);
-  const [nearbyOffline, setNearbyOffline] = useState(false);
-  const [nearbyLoading, setNearbyLoading] = useState(false);
-  const [nearbyError, setNearbyError] = useState(null);
-  const [focusedNearId, setFocusedNearId] = useState(null);
-
   const [segment, setSegment] = useState("requests"); // requests | active | history
   const [areaLabels, setAreaLabels] = useState({});
   const [pushEnabled, setPushEnabled] = useState(
-    typeof Notification !== "undefined" && Notification.permission === "granted"
+    notificationsSupported() && window.Notification.permission === "granted"
   );
   const [banner, setBanner] = useState(null);
 
@@ -170,8 +180,9 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   const sentDiscoverabilityRef = useRef(false);
   const dismissedRef = useRef(new Set());
   const handledRef = useRef(new Set());
-  const assignedIdsRef = useRef(new Set());
+  const jobIdsRef = useRef(new Set());
   const dialogIdRef = useRef(null);
+  const liveRef = useRef(live);
   const timersRef = useRef([]);
 
   const addTimer = (fn, ms) => {
@@ -180,6 +191,9 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     return id;
   };
   useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
+  useEffect(() => {
+    liveRef.current = live;
+  }, [live]);
 
   // --- map configuration -----------------------------------------------------
   const KEY =
@@ -195,6 +209,21 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       : "";
 
   // --- derived ---------------------------------------------------------------
+  const serverHistoryIds = useMemo(() => new Set(serverHistory.map((p) => getRequestId(p))), [serverHistory]);
+
+  const jobs = useMemo(() => {
+    const byId = new Map();
+    for (const p of serverActive) byId.set(getRequestId(p), p);
+    for (const p of optimisticJobs) {
+      const id = getRequestId(p);
+      if (!byId.has(id) && !serverHistoryIds.has(id)) byId.set(id, p);
+    }
+    return [...byId.values()].map((p) => {
+      const id = getRequestId(p);
+      return { ...p, status: statusOverride[id] || p.status || "assigned" };
+    });
+  }, [serverActive, optimisticJobs, serverHistoryIds, statusOverride]);
+
   const dialogOffer = useMemo(
     () => offers.find((o) => getRequestId(o) === dialogOfferId) || null,
     [offers, dialogOfferId]
@@ -202,70 +231,82 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   const { secondsLeft: offerSecondsLeft, progress: offerProgress } = useOfferCountdown(dialogOffer);
 
   const selectedJob = useMemo(() => {
-    if (!assigned.length) return null;
-    return assigned.find((p) => getRequestId(p) === selectedId) || assigned[0];
-  }, [assigned, selectedId]);
+    if (!jobs.length) return null;
+    return jobs.find((p) => getRequestId(p) === selectedId) || jobs[0];
+  }, [jobs, selectedId]);
 
-  const knownIds = useMemo(() => {
-    const ids = new Set();
-    offers.forEach((o) => ids.add(getRequestId(o)));
-    assigned.forEach((p) => ids.add(getRequestId(p)));
-    return ids;
-  }, [offers, assigned]);
+  const { paginatedItems: pagedHistory, paginationProps: historyPagination } = usePaginatedItems(serverHistory);
 
-  const nearbyOnly = useMemo(
-    () => nearby.filter((p) => !p.request_id || !knownIds.has(String(p.request_id))),
-    [nearby, knownIds]
-  );
-
-  const {
-    paginatedItems: pagedHistory,
-    paginationProps: historyPagination,
-  } = usePaginatedItems(history);
-
-  const mode = dialogOffer || offers.length ? "offer" : assigned.length ? "assigned" : "idle";
+  const mode = offers.length ? "offer" : jobs.length ? "assigned" : "idle";
+  const doneToday = serverHistory.filter((h) => h.status === "completed" && isToday(h.completed_at || h.created_at)).length;
 
   useEffect(() => {
-    assignedIdsRef.current = new Set(assigned.map((p) => getRequestId(p)));
-  }, [assigned]);
+    jobIdsRef.current = new Set(jobs.map((p) => getRequestId(p)));
+  }, [jobs]);
   useEffect(() => {
     dialogIdRef.current = dialogOfferId;
   }, [dialogOfferId]);
 
   // Report counts to the dashboard home.
   useEffect(() => {
-    onStatsChange?.({
-      pending: offers.length,
-      active: assigned.length,
-      doneToday: history.filter((h) => isToday(h?.completed_at)).length,
-    });
+    onStatsChange?.({ pending: offers.length, active: jobs.length, doneToday });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offers.length, assigned.length, history]);
+  }, [offers.length, jobs.length, doneToday]);
 
-  // Persist what the vendor has accepted / completed so a refresh keeps it.
-  useEffect(() => {
-    if (!storageKey) return;
+  // --- pickups (server) ------------------------------------------------------
+  const loadPickups = useCallback(async () => {
+    if (!vendorId) return;
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify({ assigned, statuses, history }));
+      const result = await getVendorPickups();
+      if (!result.available) {
+        setPickupsLoaded(true);
+        return;
+      }
+      setServerActive(result.active);
+      setServerHistory(result.history);
+      setPickupsLoaded(true);
+
+      // Drop optimistic entries and overrides the server has caught up with.
+      const serverIds = new Set([...result.active, ...result.history].map((p) => getRequestId(p)));
+      setOptimisticJobs((prev) => prev.filter((p) => !serverIds.has(getRequestId(p))));
+      setStatusOverride((prev) => {
+        const next = { ...prev };
+        for (const p of [...result.active, ...result.history]) {
+          const id = getRequestId(p);
+          if (next[id] && (next[id] === p.status || p.status === "completed" || p.status === "cancelled")) delete next[id];
+        }
+        return next;
+      });
     } catch (_e) {
-      // storage may be full or blocked; the in-memory state still works
+      setPickupsLoaded(true);
+      // keep the last known lists; the next poll retries
     }
-  }, [storageKey, assigned, statuses, history]);
+  }, [vendorId]);
+
+  useEffect(() => {
+    if (!vendorId || !online) return undefined;
+    loadPickups();
+    const id = setInterval(loadPickups, PICKUPS_POLL_MS);
+    return () => clearInterval(id);
+  }, [vendorId, online, loadPickups]);
 
   // --- location --------------------------------------------------------------
   const sendLocation = useCallback(
     async ({ lat, lng }, { force = false } = {}) => {
-      if (!vendorId) return;
+      if (!vendorId || !liveRef.current) return;
       const now = Date.now();
       if (!force && now - lastSentRef.current < LOCATION_SEND_MS) return;
       lastSentRef.current = now;
 
       const payload = { vendor_id: vendorId, latitude: lat, longitude: lng };
-      if (!sentDiscoverabilityRef.current) {
+      // The offer address is registered once per session; later pings only move the vendor.
+      if (!sentDiscoverabilityRef.current) payload.offer_url = getVendorOfferReceiverUrl();
+      try {
+        await sendVendorLiveLocation(payload);
         sentDiscoverabilityRef.current = true;
-        payload.offer_url = getVendorOfferReceiverUrl();
+      } catch (_e) {
+        // retried on the next GPS update
       }
-      await Promise.allSettled([sendVendorLiveLocation(payload), updatePickupVendorLocation(payload)]);
     },
     [vendorId]
   );
@@ -276,46 +317,40 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     const onPosition = (pos) => {
       const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       setVendorLoc(next);
-      setLocationDenied(false);
+      setLocationState("granted");
       sendLocation(next, { force: first });
       first = false;
     };
     const onError = (e) => {
-      if (e?.code === 1) setLocationDenied(true);
+      if (e?.code === 1) setLocationState("denied");
     };
     const watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
       maximumAge: 15000,
-      timeout: 15000,
+      timeout: 20000,
     });
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [vendorId, sendLocation]);
+  }, [vendorId, sendLocation, locationAttempt]);
+
+  // Going online again: announce the current position right away.
+  useEffect(() => {
+    if (live && vendorLoc) sendLocation(vendorLoc, { force: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
 
   // --- offers (polling) ------------------------------------------------------
   const pollOffers = useCallback(async () => {
-    if (!vendorId) return;
+    if (!vendorId || !liveRef.current) return;
     try {
       const list = await getPendingVendorOffers(vendorId);
       const cleaned = (Array.isArray(list) ? list : [])
-        .map((o) => {
-          const receivedAt = o?.received_at || o?.receivedAt || new Date().toISOString();
-          // Pin the expiry so the countdown does not restart on every poll.
-          let expiresAt = o?.expires_at || o?.expiresAt;
-          if (!expiresAt) {
-            const ttl = Number(o?.ttl_seconds ?? o?.ttlSeconds ?? o?.expires_in ?? o?.expiresIn);
-            const base = Date.parse(String(receivedAt));
-            if (Number.isFinite(ttl) && ttl > 0 && !Number.isNaN(base)) {
-              expiresAt = new Date(base + ttl * 1000).toISOString();
-            }
-          }
-          return { ...o, received_at: receivedAt, ...(expiresAt ? { expires_at: expiresAt } : {}) };
-        })
+        .map((o) => ({ ...o, received_at: o?.received_at || o?.receivedAt || new Date().toISOString() }))
         .filter((o) => {
           const id = getRequestId(o);
           if (!id) return false;
           // Keep the offer open in the dialog while its accept/reject animation plays.
           if (id === dialogIdRef.current) return true;
-          return !handledRef.current.has(id) && !assignedIdsRef.current.has(id);
+          return !handledRef.current.has(id) && !jobIdsRef.current.has(id);
         });
       setOffers(cleaned);
 
@@ -332,11 +367,16 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   }, [vendorId]);
 
   useEffect(() => {
-    if (!vendorId || !online) return undefined;
+    if (!vendorId || !live) {
+      // Offline: no new requests are shown or accepted.
+      setOffers([]);
+      setDialogOfferId(null);
+      return undefined;
+    }
     pollOffers();
     const id = setInterval(pollOffers, OFFER_POLL_MS);
     return () => clearInterval(id);
-  }, [vendorId, online, pollOffers]);
+  }, [vendorId, live, pollOffers]);
 
   // Close the dialog when its offer disappears (expired or taken).
   useEffect(() => {
@@ -344,36 +384,6 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       setDialogOfferId(null);
     }
   }, [offers, dialogOfferId, offerVisualState]);
-
-  // --- nearby open requests --------------------------------------------------
-  const loadNearby = useCallback(async () => {
-    if (!vendorId) return;
-    setNearbyLoading(true);
-    try {
-      const result = await listNearbyPickups(vendorId, 10);
-      setNearby(result.pickups);
-      setNearbyOffline(result.offline);
-      setNearbyError(null);
-    } catch (e) {
-      setNearbyError(e);
-    } finally {
-      setNearbyLoading(false);
-    }
-  }, [vendorId]);
-
-  useEffect(() => {
-    if (!vendorId || !online) return undefined;
-    loadNearby();
-    const id = setInterval(loadNearby, NEARBY_POLL_MS);
-    return () => clearInterval(id);
-  }, [vendorId, online, loadNearby]);
-
-  // Reload the nearby list as soon as the first GPS fix is stored.
-  const hasLoc = Boolean(vendorLoc);
-  useEffect(() => {
-    if (hasLoc) addTimer(loadNearby, 1500);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasLoc]);
 
   // --- Google Maps -----------------------------------------------------------
   const initMap = useCallback(() => {
@@ -482,7 +492,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     document.querySelector(".gt-mapcard")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }, []);
 
-  // Keep markers in sync with: me, new requests, accepted pickups, nearby open requests.
+  // Keep markers in sync with: me, new requests, accepted pickups.
   useEffect(() => {
     if (mapState !== "ready" || !mapObj.current || !window.google?.maps) return;
     const g = window.google.maps;
@@ -491,16 +501,13 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     if (vendorLoc) wanted.push({ key: "me", kind: "me", pos: vendorLoc, title: "You are here" });
     offers.forEach((o) => {
       const c = getCoords(o);
-      if (c) wanted.push({ key: `offer:${getRequestId(o)}`, kind: "offer", pos: c, title: "New request", onClick: () => { setSegment("requests"); setDialogOfferId(getRequestId(o)); } });
+      const id = getRequestId(o);
+      if (c) wanted.push({ key: `offer:${id}`, kind: "offer", pos: c, title: "New request", onClick: () => { setSegment("requests"); setDialogOfferId(id); } });
     });
-    assigned.forEach((p) => {
+    jobs.forEach((p) => {
       const c = getCoords(p);
       const id = getRequestId(p);
       if (c) wanted.push({ key: `job:${id}`, kind: "job", pos: c, title: "Accepted pickup", selected: selectedJob && getRequestId(selectedJob) === id, onClick: () => { setSegment("active"); setSelectedId(id); } });
-    });
-    nearbyOnly.forEach((p) => {
-      const c = getCoords(p);
-      if (c) wanted.push({ key: `near:${p.id}`, kind: "near", pos: c, title: "Open request nearby", onClick: () => { setSegment("requests"); setFocusedNearId(String(p.id)); } });
     });
 
     const existing = markersRef.current;
@@ -519,7 +526,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
           : pinIcon(COLORS[w.kind], w.selected);
       let marker = existing.get(w.key);
       if (!marker) {
-        marker = new g.Marker({ position: w.pos, map: mapObj.current, title: w.title, icon, zIndex: w.kind === "offer" ? 30 : w.kind === "job" ? 20 : w.kind === "me" ? 40 : 10 });
+        marker = new g.Marker({ position: w.pos, map: mapObj.current, title: w.title, icon, zIndex: w.kind === "offer" ? 30 : w.kind === "job" ? 20 : 40 });
         existing.set(w.key, marker);
       } else {
         marker.setPosition(w.pos);
@@ -543,11 +550,11 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         }
       }
     }
-  }, [mapState, vendorLoc, offers, assigned, nearbyOnly, selectedJob, pinIcon, fitAll]);
+  }, [mapState, vendorLoc, offers, jobs, selectedJob, pinIcon, fitAll]);
 
   // The map is hidden (not unmounted) on other tabs; repaint when it comes back.
   useEffect(() => {
-    if (!active || !mapObj.current || !window.google?.maps) return;
+    if (!active || !mapObj.current || !window.google?.maps) return undefined;
     const id = setTimeout(() => {
       window.google.maps.event.trigger(mapObj.current, "resize");
       fitAll();
@@ -604,10 +611,10 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
   const decide = async (decision) => {
     if (decisionPending || !dialogOffer) return;
-    if (!vendorId) return toast.error("Vendor account not ready. Please sign in again.");
+    if (!vendorId) return toast.error("Your vendor account is not ready. Please sign in again.");
     if (!online) return toast.error("You are offline.");
     const id = getRequestId(dialogOffer);
-    if (!id) return toast.error("This request has no reference. Ask the customer to resend.");
+    if (!id) return toast.error("This request has no reference. It cannot be accepted.");
 
     setDecisionPending(true);
     try {
@@ -617,6 +624,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         const customer = getCustomer(dialogOffer);
         const job = {
           request_id: id,
+          status: "assigned",
           scrap_type: getScrapLabel(dialogOffer, scrapNames) || null,
           estimated_quantity: getEstimatedQty(dialogOffer),
           customer_name: customer.name || null,
@@ -625,16 +633,15 @@ export default function PickupMap({ vendorId, available = true, active = true, s
           address: getAddress(dialogOffer) || areaLabels[id] || null,
           latitude: coords?.lat ?? null,
           longitude: coords?.lng ?? null,
-          assigned_at: Date.now(),
         };
         handledRef.current.add(id);
         setOfferVisualState("accepted");
-        setAssigned((prev) => (prev.some((p) => getRequestId(p) === id) ? prev : [job, ...prev]));
-        setStatuses((prev) => ({ ...prev, [id]: "assigned" }));
+        setOptimisticJobs((prev) => (prev.some((p) => getRequestId(p) === id) ? prev : [job, ...prev]));
         setSelectedId(id);
         setSegment("active");
         setBanner({ type: "assigned" });
         addTimer(() => setBanner(null), 3500);
+        addTimer(loadPickups, 1500);
         addTimer(() => {
           setOffers((prev) => prev.filter((o) => getRequestId(o) !== id));
           setDialogOfferId(null);
@@ -644,7 +651,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         await rejectVendorOffer({ vendor_id: vendorId, request_id: id });
         handledRef.current.add(id);
         setOfferVisualState("rejected");
-        toast("Request rejected");
+        toast("Request passed to another vendor");
         addTimer(() => {
           setOffers((prev) => prev.filter((o) => getRequestId(o) !== id));
           setDialogOfferId(null);
@@ -652,14 +659,14 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         }, 450);
       }
     } catch (e) {
-      const taken = e?.status === 409 || e?.status === 400;
-      if (decision === "accept" && taken) {
+      const gone = e?.status === 409 || e?.status === 400 || e?.status === 404;
+      if (gone) {
         toast.error("This request is no longer available.");
         handledRef.current.add(id);
         setOffers((prev) => prev.filter((o) => getRequestId(o) !== id));
         setDialogOfferId(null);
       } else {
-        toast.error(`${decision === "accept" ? "Accept" : "Reject"} failed: ${e?.message || "Please try again"}`);
+        toast.error(`${decision === "accept" ? "Could not accept" : "Could not reject"}: ${e?.message || "Please try again"}`);
       }
     } finally {
       setDecisionPending(false);
@@ -685,19 +692,19 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
   const startTrip = async (job) => {
     const id = getRequestId(job);
-    if (!id || tripPending) return;
+    if (!id || tripPendingId) return;
     // Open navigation first: browsers block pop-ups opened after an await.
     openDirections(job);
-    if (!online) return toast.error("You are offline. Status will not reach the customer.");
-    setTripPending(true);
+    if (!online) return toast.error("You are offline. The customer was not told you are on the way.");
+    setTripPendingId(id);
     try {
       await markVendorOnTheWay({ vendor_id: vendorId, request_id: id });
-      setStatuses((prev) => ({ ...prev, [id]: "on_the_way" }));
-      toast.success("Customer notified: you are on the way");
+      setStatusOverride((prev) => ({ ...prev, [id]: "on_the_way" }));
+      toast.success("The customer has been told you are on the way");
     } catch (e) {
-      toast.error(`Could not update status: ${e?.message || "Please try again"}`);
+      toast.error(`Could not update the status: ${e?.message || "Please try again"}`);
     } finally {
-      setTripPending(false);
+      setTripPendingId(null);
     }
   };
 
@@ -708,9 +715,8 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     setCompletePending(true);
     try {
       const payload = { vendor_id: vendorId, request_id: id };
-      let resp;
       try {
-        resp = await markVendorPickupDone(payload);
+        await markVendorPickupDone(payload);
       } catch (first) {
         // The customer system only allows completion after "on the way".
         if (first?.status !== 409) throw first;
@@ -719,35 +725,29 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         } catch (_ignored) {
           // still try to complete
         }
-        resp = await markVendorPickupDone(payload);
+        await markVendorPickupDone(payload);
       }
 
-      const data = resp && typeof resp === "object" ? resp : {};
-      const customer = getCustomer(job);
-      const entry = {
-        request_id: id,
-        customer_name: customer.name || getCustomer(data).name || null,
-        customer_email: customer.email || getCustomer(data).email || null,
-        amount: getAmount(data) ?? getAmount(job),
-        address: getAddress(job) || areaLabels[id] || null,
-        scrap_type: getScrapLabel(job, scrapNames) || null,
-        estimated_quantity: getEstimatedQty(job),
-        completed_at: new Date().toISOString(),
-      };
-
       setCompleteDone(true);
-      setHistory((prev) => [entry, ...prev].slice(0, HISTORY_LIMIT));
-      setStatuses((prev) => ({ ...prev, [id]: "completed" }));
+      setStatusOverride((prev) => ({ ...prev, [id]: "completed" }));
+      // Show it in history straight away; the next server refresh replaces it.
+      setServerHistory((prev) =>
+        prev.some((p) => getRequestId(p) === id)
+          ? prev
+          : [{ ...job, status: "completed", completed_at: new Date().toISOString() }, ...prev]
+      );
+      setServerActive((prev) => prev.filter((p) => getRequestId(p) !== id));
+      setOptimisticJobs((prev) => prev.filter((p) => getRequestId(p) !== id));
       setBanner({ type: "completed" });
       addTimer(() => setBanner(null), 3500);
       addTimer(() => {
-        setAssigned((prev) => prev.filter((p) => getRequestId(p) !== id));
         setCompleting(null);
         setCompleteDone(false);
         setSegment("history");
+        loadPickups();
       }, 1400);
     } catch (e) {
-      toast.error(`Could not complete: ${e?.message || "Please try again"}`);
+      toast.error(`Could not complete the pickup: ${e?.message || "Please try again"}`);
     } finally {
       setCompletePending(false);
     }
@@ -758,23 +758,29 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       const res = await ensurePushSubscription({ vendorId });
       if (res?.enabled) {
         setPushEnabled(true);
-        toast.success("Alerts are on");
+        toast.success("Alerts are on. You will be notified about new requests.");
       } else {
-        toast.error("Alerts could not be turned on. Allow notifications in the browser.");
+        toast.error("Alerts are blocked. Allow notifications for this site in your browser settings.");
       }
     } catch (e) {
-      toast.error(`Alerts failed: ${e?.message || "Unknown error"}`);
+      toast.error(`Could not turn on alerts: ${e?.message || "Unknown error"}`);
     }
   };
 
   const goToMe = () => {
     if (vendorLoc) focusOn(vendorLoc, 15);
-    else if (locationDenied) toast.error("Location is blocked. Allow location in browser settings.");
+    else if (locationState === "denied") toast.error("Location is blocked. Allow location for this site in your browser settings.");
     else toast("Finding your location…");
+  };
+
+  const retryLocation = () => {
+    setLocationState("pending");
+    setLocationAttempt((n) => n + 1);
   };
 
   // --- render ----------------------------------------------------------------
   const dialogAreaLabel = dialogOffer ? areaLabels[getRequestId(dialogOffer)] : "";
+  const showAlertsTip = live && !pushEnabled && notificationsSupported();
 
   return (
     <div className="gt-pickup vendor-pickup-map">
@@ -796,14 +802,33 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         mode={mode}
         online={online}
         available={available}
-        activeCount={assigned.length}
+        activeCount={jobs.length}
         pendingCount={offers.length}
       />
 
-      {locationDenied ? (
-        <div className="gt-alert gt-alert--warn" role="alert">
-          Location is blocked, so we cannot show you on the map or find requests near you. Allow location for this site in
-          your browser settings.
+      {locationState === "denied" || locationState === "unsupported" ? (
+        <div className="gt-setup" role="alert">
+          <MapPin className="size-5" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <div className="gt-setup__title">Turn on location to get requests</div>
+            <div className="gt-setup__text">
+              {locationState === "unsupported"
+                ? "This browser cannot share your location. Open the portal in Chrome or Safari."
+                : "Requests are sent to the nearest vendor, so we need your location. Allow location for this site in your browser settings, then tap Try again."}
+            </div>
+          </div>
+          {locationState === "denied" ? <Button variant="outline" onClick={retryLocation}>Try again</Button> : null}
+        </div>
+      ) : null}
+
+      {showAlertsTip ? (
+        <div className="gt-setup gt-setup--soft">
+          <Bell className="size-5" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <div className="gt-setup__title">Turn on alerts</div>
+            <div className="gt-setup__text">Get a notification for each new request, even when this tab is in the background.</div>
+          </div>
+          <Button variant="outline" onClick={enableNotifications}>Turn on</Button>
         </div>
       ) : null}
 
@@ -829,32 +854,33 @@ export default function PickupMap({ vendorId, available = true, active = true, s
                   <button type="button" className="gt-map__tool" onClick={goToMe} aria-label="Go to my location" title="My location">
                     <Locate className="size-5" />
                   </button>
-                  <button type="button" className="gt-map__tool" onClick={fitAll} aria-label="Show all requests" title="Show all">
+                  <button type="button" className="gt-map__tool" onClick={fitAll} aria-label="Show all pickups" title="Show all">
                     <Maximize2 className="size-5" />
                   </button>
-                  <button
-                    type="button"
-                    className="gt-map__tool"
-                    data-on={pushEnabled ? "true" : "false"}
-                    onClick={pushEnabled ? undefined : enableNotifications}
-                    aria-label={pushEnabled ? "Alerts are on" : "Turn on alerts"}
-                    title={pushEnabled ? "Alerts are on" : "Turn on alerts"}
-                  >
-                    {pushEnabled ? <BellRing className="size-5" /> : <Bell className="size-5" />}
-                  </button>
+                  {notificationsSupported() ? (
+                    <button
+                      type="button"
+                      className="gt-map__tool"
+                      data-on={pushEnabled ? "true" : "false"}
+                      onClick={pushEnabled ? undefined : enableNotifications}
+                      aria-label={pushEnabled ? "Alerts are on" : "Turn on alerts"}
+                      title={pushEnabled ? "Alerts are on" : "Turn on alerts"}
+                    >
+                      {pushEnabled ? <BellRing className="size-5" /> : <Bell className="size-5" />}
+                    </button>
+                  ) : null}
                 </div>
                 <ul className="gt-map__legend" aria-label="Map legend">
                   <li><i style={{ background: COLORS.me }} /> You</li>
                   <li><i style={{ background: COLORS.offer }} /> New request</li>
                   <li><i style={{ background: COLORS.job }} /> Accepted</li>
-                  <li><i style={{ background: COLORS.near }} /> Nearby</li>
                 </ul>
               </>
             ) : null}
           </div>
         </section>
 
-        <aside className="gt-side" aria-label="Pickup requests">
+        <aside className="gt-side" aria-label="Pickups">
           <div className="gt-seg" role="group" aria-label="Pickup lists">
             <button type="button" aria-pressed={segment === "requests"} onClick={() => setSegment("requests")}>
               <Inbox className="size-4" aria-hidden="true" /> Requests
@@ -862,7 +888,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
             </button>
             <button type="button" aria-pressed={segment === "active"} onClick={() => setSegment("active")}>
               <Truck className="size-4" aria-hidden="true" /> Active
-              {assigned.length ? <b className="gt-seg__count">{assigned.length}</b> : null}
+              {jobs.length ? <b className="gt-seg__count">{jobs.length}</b> : null}
             </button>
             <button type="button" aria-pressed={segment === "history"} onClick={() => setSegment("history")}>
               <History className="size-4" aria-hidden="true" /> History
@@ -871,53 +897,44 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
           <div className="gt-side__body">
             {segment === "requests" ? (
-              <div className="gt-stack">
-                {offers.length ? (
-                  <div className="gt-stack">
-                    <h3 className="gt-side__heading">Waiting for your reply</h3>
-                    {offers.map((offer) => {
-                      const id = getRequestId(offer);
-                      return (
-                        <OfferRow
-                          key={id}
-                          offer={offer}
-                          scrapNames={scrapNames}
-                          vendorLoc={vendorLoc}
-                          selected={dialogOfferId === id}
-                          onReview={() => {
-                            dismissedRef.current.add(id);
-                            setDialogOfferId(id);
-                          }}
-                          onShow={() => focusOn(getCoords(offer))}
-                        />
-                      );
-                    })}
-                  </div>
-                ) : null}
-
+              offers.length ? (
                 <div className="gt-stack">
-                  <h3 className="gt-side__heading">Open requests near you</h3>
-                  <PickupList
-                    pickups={nearbyOnly}
-                    offline={nearbyOffline}
-                    loading={nearbyLoading}
-                    error={nearbyError}
-                    scrapNames={scrapNames}
-                    focusedId={focusedNearId}
-                    onRetry={loadNearby}
-                    onFocus={(p) => {
-                      setFocusedNearId(String(p.id));
-                      focusOn(getCoords(p));
-                    }}
-                  />
+                  <h3 className="gt-side__heading">Waiting for your reply</h3>
+                  {offers.map((offer) => {
+                    const id = getRequestId(offer);
+                    return (
+                      <OfferRow
+                        key={id}
+                        offer={offer}
+                        scrapNames={scrapNames}
+                        vendorLoc={vendorLoc}
+                        selected={dialogOfferId === id}
+                        onReview={() => {
+                          dismissedRef.current.add(id);
+                          setDialogOfferId(id);
+                        }}
+                        onShow={() => focusOn(getCoords(offer))}
+                      />
+                    );
+                  })}
                 </div>
-              </div>
+              ) : (
+                <EmptyState
+                  icon={Inbox}
+                  title={available ? "No new requests right now" : "You are offline"}
+                  message={
+                    available
+                      ? "When a customer near you books a pickup, it pops up here with a sound. Keep this page open."
+                      : "Switch to Online at the top to start receiving pickup requests."
+                  }
+                />
+              )
             ) : null}
 
             {segment === "active" ? (
-              assigned.length ? (
+              jobs.length ? (
                 <div className="gt-stack">
-                  {assigned.map((job) => {
+                  {jobs.map((job) => {
                     const id = getRequestId(job);
                     return (
                       <ActivePickupCard
@@ -926,9 +943,9 @@ export default function PickupMap({ vendorId, available = true, active = true, s
                         scrapNames={scrapNames}
                         areaLabel={areaLabels[id]}
                         vendorLoc={vendorLoc}
-                        status={statuses[id] || "assigned"}
+                        status={job.status}
                         online={online}
-                        pending={tripPending || completePending}
+                        pending={tripPendingId === id || completePending}
                         selected={selectedJob && getRequestId(selectedJob) === id}
                         onSelect={() => showJobOnMap(job)}
                         onShowOnMap={() => showJobOnMap(job)}
@@ -945,38 +962,25 @@ export default function PickupMap({ vendorId, available = true, active = true, s
               ) : (
                 <EmptyState
                   icon={Truck}
-                  title="No active pickups"
-                  message="Accept a request and it will appear here with trip steps."
+                  title={pickupsLoaded ? "No active pickups" : "Loading your pickups…"}
+                  message={pickupsLoaded ? "Accept a request and it will appear here with trip steps." : undefined}
                 />
               )
             ) : null}
 
             {segment === "history" ? (
-              history.length ? (
+              serverHistory.length ? (
                 <div className="gt-stack">
-                  {pagedHistory.map((h, index) => (
-                    <article key={`${h.request_id}-${h.completed_at}-${index}`} className="gt-history">
-                      <div className="gt-history__top">
-                        <div className="min-w-0">
-                          <div className="gt-job__name">{h.customer_name || h.customer_email || "Customer"}</div>
-                          <div className="gt-job__sub">{formatDateTime(h.completed_at)}</div>
-                        </div>
-                        {formatMoney(h.amount) ? <div className="gt-history__amount">{formatMoney(h.amount)}</div> : null}
-                      </div>
-                      <div className="gt-nearby__meta">
-                        <span><Package className="size-3.5" aria-hidden="true" /> {h.scrap_type || SCRAP_FALLBACK}</span>
-                        <span><Scale className="size-3.5" aria-hidden="true" /> {formatWeight(h.estimated_quantity)}</span>
-                      </div>
-                      {h.address ? <p className="gt-job__address">{h.address}</p> : null}
-                    </article>
+                  {pagedHistory.map((h) => (
+                    <HistoryRow key={getRequestId(h)} item={h} scrapNames={scrapNames} />
                   ))}
-                  <CollectionPagination {...historyPagination} label="Completed pickups" />
+                  <CollectionPagination {...historyPagination} label="Finished pickups" />
                 </div>
               ) : (
                 <EmptyState
                   icon={History}
-                  title="No completed pickups yet"
-                  message="Pickups you complete will be listed here."
+                  title={pickupsLoaded ? "No finished pickups yet" : "Loading your history…"}
+                  message={pickupsLoaded ? "Completed and cancelled pickups will be listed here." : undefined}
                 />
               )
             ) : null}

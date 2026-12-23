@@ -1,0 +1,131 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+
+const VENDOR = "11111111-1111-4111-8111-111111111111";
+const PAPER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+const api = vi.hoisted(() => ({
+  pickups: { active: [], history: [], available: true },
+  offers: [],
+}));
+
+vi.mock("../api/vendor", () => ({
+  getVendorDashboardData: vi.fn(async () => ({
+    vendor: { vendor_id: VENDOR, vendor_name: "Ramesh Traders", vendor_type: "kabadiwala" },
+    vendorProfile: { vendor_id: VENDOR, email: "ramesh@example.com", phone: "999", role: "vendor" },
+    ledger: [{ date: "2026-01-02", type: "purchase", description: "Paper (10kg)", amount: 300, balance: -300 }],
+    outstanding: -300,
+    rates: [{ scrap_type_id: PAPER, material_type: "Paper", effective_rate: 30 }],
+  })),
+  getPendingVendorOffers: vi.fn(async () => api.offers),
+  getVendorPickups: vi.fn(async () => api.pickups),
+  acceptVendorOffer: vi.fn(async () => ({})),
+  rejectVendorOffer: vi.fn(async () => ({})),
+  markVendorOnTheWay: vi.fn(async () => ({})),
+  markVendorPickupDone: vi.fn(async () => ({})),
+  sendVendorLiveLocation: vi.fn(async () => ({})),
+  setVendorAvailability: vi.fn(async () => ({})),
+  getVendorOfferReceiverUrl: () => "https://backend.example.com/api/offer",
+}));
+vi.mock("../utils/authContext", () => ({ useAuth: () => ({ logout: vi.fn() }) }));
+vi.mock("../utils/pushNotifications", () => ({ ensurePushSubscription: vi.fn() }));
+
+import * as vendorApi from "../api/vendor";
+import { VendorDashboard } from "../components/vendor/VendorDashboard";
+import { ThemeProvider } from "../utils/themeContext";
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.matchMedia = vi.fn(() => ({
+    matches: false,
+    media: "",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  }));
+  api.offers = [];
+  api.pickups = { active: [], history: [], available: true };
+  vi.clearAllMocks();
+});
+afterEach(cleanup);
+
+const renderPortal = () =>
+  render(
+    <ThemeProvider>
+      <VendorDashboard />
+    </ThemeProvider>
+  );
+
+test("a new request shows readable details and moves to Active after accepting", async () => {
+  api.offers = [
+    {
+      request_id: "req-1",
+      scrap_summary: "Paper: 12",
+      customer_email: "customer@example.com",
+      latitude: 28.6,
+      longitude: 77.2,
+      received_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 120000).toISOString(),
+    },
+  ];
+  renderPortal();
+
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("customer@example.com");
+  expect(dialog).toHaveTextContent("Paper");
+  expect(dialog).toHaveTextContent("12 kg");
+  expect(document.body.textContent).not.toMatch(/1111-4111|req-1/);
+
+  fireEvent.click(within(dialog).getByRole("button", { name: /Accept pickup/ }));
+  await waitFor(() => expect(vendorApi.acceptVendorOffer).toHaveBeenCalledWith({ vendor_id: VENDOR, request_id: "req-1" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+  expect(await screen.findByRole("button", { name: /Start trip/ })).toBeInTheDocument();
+});
+
+test("active and history lists come from the server", async () => {
+  api.pickups = {
+    available: true,
+    active: [{ request_id: "p-1", status: "on_the_way", scrap_type: "Iron", estimated_quantity: 20, customer_name: "Sita" }],
+    history: [
+      { request_id: "p-2", status: "completed", scrap_type: "Paper", estimated_quantity: 5, customer_name: "Ravi", completed_at: new Date().toISOString() },
+      { request_id: "p-3", status: "cancelled", scrap_type: "Plastic", customer_email: "x@example.com", cancel_reason: "Not at home" },
+    ],
+  };
+  renderPortal();
+
+  fireEvent.click(await screen.findByRole("button", { name: /Active/ }));
+  expect(await screen.findByText("Sita")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Complete pickup/ })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /History/ }));
+  expect(screen.getByText("Ravi")).toBeInTheDocument();
+  expect(screen.getByText("Cancelled")).toBeInTheDocument();
+  expect(screen.getByText("Reason: Not at home")).toBeInTheDocument();
+  // Done-today counter on the home stats reflects the completed pickup.
+  expect(screen.getByText("Done today").previousSibling).toHaveTextContent("1");
+});
+
+test("going offline stops showing requests and tells the server", async () => {
+  api.offers = [{ request_id: "req-9", scrap_type: "Paper", received_at: new Date().toISOString() }];
+  renderPortal();
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // The request stays in the list until the vendor goes offline.
+  fireEvent.click(screen.getByRole("button", { name: /Requests/ }));
+  expect(screen.getByRole("button", { name: /Review and accept/ })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /Online/ }));
+  await waitFor(() => expect(vendorApi.setVendorAvailability).toHaveBeenLastCalledWith({ vendor_id: VENDOR, available: false }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Review and accept/ })).toBeNull());
+  expect(screen.getByText("You are offline")).toBeInTheDocument();
+});
+
+test("balances say who owes whom and no vendor id is shown", async () => {
+  renderPortal();
+  expect(await screen.findAllByText("Due to you")).not.toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+  expect(screen.queryByText(VENDOR)).toBeNull();
+  expect(screen.getByText("ramesh@example.com")).toBeInTheDocument();
+});

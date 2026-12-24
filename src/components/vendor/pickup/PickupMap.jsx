@@ -56,6 +56,7 @@ import {
 const OFFER_POLL_MS = 8000;
 const PICKUPS_POLL_MS = 30000;
 const LOCATION_SEND_MS = 20000;
+const HEARTBEAT_MS = 60000;
 const INDIA_CENTER = { lat: 22.5, lng: 79 };
 
 // Marker colours (map API values, not theme colours).
@@ -337,6 +338,18 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     if (live && vendorLoc) sendLocation(vendorLoc, { force: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live]);
+  // Heartbeat: a phone lying still may not report new GPS fixes, so re-send the
+  // last position every minute while online. The dispatcher offers new pickups
+  // to vendors seen in the last few minutes first.
+  const vendorLocRef = useRef(vendorLoc);
+  vendorLocRef.current = vendorLoc;
+  useEffect(() => {
+    if (!live) return undefined;
+    const id = setInterval(() => {
+      if (vendorLocRef.current) sendLocation(vendorLocRef.current, { force: true });
+    }, HEARTBEAT_MS);
+    return () => clearInterval(id);
+  }, [live, sendLocation]);
 
   // --- offers (polling) ------------------------------------------------------
   const pollOffers = useCallback(async () => {

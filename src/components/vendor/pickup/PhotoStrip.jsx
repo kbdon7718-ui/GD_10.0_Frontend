@@ -1,0 +1,84 @@
+import { useState } from "react";
+import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
+
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog";
+
+/** Photo links from an offer / pickup / board post, whatever key the source used. */
+export function getPhotos(source) {
+  const raw = source?.photos ?? source?.photo_urls ?? source?.media ?? [];
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((p) => (typeof p === "string" ? p : p?.url))
+    .filter((u) => typeof u === "string" && /^https:\/\//.test(u))
+    .slice(0, 4);
+}
+
+/**
+ * Customer reference photos. Thumbnails open a full-size viewer so the vendor
+ * can judge the amount and condition of the scrap before accepting.
+ */
+export default function PhotoStrip({ photos, label = "Customer photos", size = "md" }) {
+  const [open, setOpen] = useState(null);
+  const [broken, setBroken] = useState(() => new Set());
+  const list = (photos || []).filter((u) => !broken.has(u));
+  if (!list.length) return null;
+
+  const markBroken = (url) => setBroken((prev) => new Set(prev).add(url));
+  const current = open == null ? null : list[Math.min(open, list.length - 1)];
+
+  return (
+    <div className="gt-photos" data-size={size}>
+      <div className="gt-muted-label">{label}</div>
+      <ul className="gt-photos__row">
+        {list.map((url, i) => (
+          <li key={url}>
+            <button type="button" className="gt-photos__thumb" onClick={() => setOpen(i)} aria-label={`Open photo ${i + 1} of ${list.length}`}>
+              <img src={url} alt="" loading="lazy" decoding="async" onError={() => markBroken(url)} />
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <Dialog open={current != null} onOpenChange={(v) => (v ? null : setOpen(null))}>
+        <DialogContent className="gt-photos__viewer p-0 sm:max-w-2xl">
+          <DialogTitle className="sr-only">{label}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Photo {open == null ? 0 : open + 1} of {list.length}
+          </DialogDescription>
+          {current ? (
+            <div className="gt-photos__stage">
+              <img src={current} alt={`${label} ${open + 1}`} onError={() => markBroken(current)} />
+              {list.length > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    className="gt-photos__nav"
+                    data-side="left"
+                    onClick={() => setOpen((i) => (i - 1 + list.length) % list.length)}
+                    aria-label="Previous photo"
+                  >
+                    <ChevronLeft className="size-5" />
+                  </button>
+                  <button
+                    type="button"
+                    className="gt-photos__nav"
+                    data-side="right"
+                    onClick={() => setOpen((i) => (i + 1) % list.length)}
+                    aria-label="Next photo"
+                  >
+                    <ChevronRight className="size-5" />
+                  </button>
+                  <span className="gt-photos__count">{open + 1} / {list.length}</span>
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <div className="gt-photos__stage gt-muted">
+              <ImageOff className="size-6" aria-hidden="true" /> Photo unavailable
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

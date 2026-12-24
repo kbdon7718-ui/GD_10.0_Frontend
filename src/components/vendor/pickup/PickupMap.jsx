@@ -133,7 +133,7 @@ function HistoryRow({ item, scrapNames }) {
   );
 }
 
-export default function PickupMap({ vendorId, available = true, active = true, scrapNames, onStatsChange }) {
+export default function PickupMap({ vendorId, available = true, active = true, scrapNames, onStatsChange, reloadKey = 0 }) {
   const { online } = useNetworkStatus();
   const live = online && available;
 
@@ -290,6 +290,10 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     const id = setInterval(loadPickups, PICKUPS_POLL_MS);
     return () => clearInterval(id);
   }, [vendorId, online, loadPickups]);
+  // An order taken from the Orders board: show it under Active pickups right away.
+  useEffect(() => {
+    if (reloadKey) loadPickups();
+  }, [reloadKey, loadPickups]);
 
   // --- location --------------------------------------------------------------
   const sendLocation = useCallback(

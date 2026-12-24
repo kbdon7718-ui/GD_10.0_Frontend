@@ -11,6 +11,7 @@ import {
   Phone,
   Power,
   Search,
+  Store,
   Truck,
   User,
   Wallet,
@@ -27,6 +28,7 @@ import { getVendorDashboardData, setVendorAvailability } from "../../api/vendor"
 import { useAuth } from "../../utils/authContext";
 import { useApiResource } from "../../utils/useApiResource";
 import PickupMap from "./pickup/PickupMap";
+import OrdersBoard from "./OrdersBoard";
 import { buildScrapNameMap } from "./pickup/pickupFields";
 
 const money = (value) => {
@@ -170,6 +172,24 @@ function SaleView({ ledger, outstanding }) {
   );
 }
 
+// Sales, payments and rates in one place.
+function AccountView({ ledger, outstanding, rates }) {
+  const [view, setView] = useState("payments");
+  return (
+    <div className="gt-account">
+      <div className="gt-seg gt-seg--2" role="group" aria-label="Account sections">
+        <button type="button" aria-pressed={view === "payments"} onClick={() => setView("payments")}>
+          <BookOpen className="size-4" aria-hidden="true" /> Sales &amp; payments
+        </button>
+        <button type="button" aria-pressed={view === "rates"} onClick={() => setView("rates")}>
+          <BadgePercent className="size-4" aria-hidden="true" /> Your rates
+        </button>
+      </div>
+      {view === "payments" ? <SaleView ledger={ledger} outstanding={outstanding} /> : <RatesView rates={rates} />}
+    </div>
+  );
+}
+
 function ProfileView({ vendor, vendorProfile, onLogout }) {
   const name = vendor.vendor_name || vendorProfile?.email || "Vendor";
   const rows = [
@@ -207,6 +227,8 @@ export function VendorDashboard() {
   const [activeTab, setActiveTab] = useState("home");
   const [stats, setStats] = useState({ pending: 0, active: 0, doneToday: 0 });
   const [availabilityPending, setAvailabilityPending] = useState(false);
+  // Bumped when the vendor takes an order from the board so Home reloads active pickups.
+  const [pickupsReload, setPickupsReload] = useState(0);
   const { data, loading, error, refetch } = useApiResource(getVendorDashboardData);
 
   const vendor = data?.vendor || null;
@@ -275,8 +297,8 @@ export function VendorDashboard() {
         </div>
       ),
     },
-    { value: "rate", label: "Rates", icon: <BadgePercent className="h-5 w-5" /> },
-    { value: "sale", label: "Account", accessibleLabel: "Sales and payments", icon: <BookOpen className="h-5 w-5" /> },
+    { value: "orders", label: "Orders", accessibleLabel: "Open orders", icon: <Store className="h-5 w-5" /> },
+    { value: "account", label: "Account", accessibleLabel: "Sales, payments and rates", icon: <BookOpen className="h-5 w-5" /> },
     { value: "profile", label: "Profile", icon: <User className="h-5 w-5" /> },
   ];
 
@@ -367,12 +389,22 @@ export function VendorDashboard() {
               active={activeTab === "home"}
               scrapNames={scrapNames}
               onStatsChange={onStatsChange}
+              reloadKey={pickupsReload}
             />
           ) : null}
         </div>
 
-        {activeTab === "rate" ? <RatesView rates={rates} /> : null}
-        {activeTab === "sale" ? <SaleView ledger={ledger} outstanding={outstanding} /> : null}
+        {activeTab === "orders" && vendorId ? (
+          <OrdersBoard
+            vendorId={vendorId}
+            active={activeTab === "orders"}
+            onTaken={() => {
+              setPickupsReload((n) => n + 1);
+              setActiveTab("home");
+            }}
+          />
+        ) : null}
+        {activeTab === "account" ? <AccountView ledger={ledger} outstanding={outstanding} rates={rates} /> : null}
         {activeTab === "profile" ? (
           <ProfileView vendor={vendor} vendorProfile={vendorProfile} onLogout={logout} />
         ) : null}

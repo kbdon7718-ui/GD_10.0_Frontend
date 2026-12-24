@@ -52,6 +52,17 @@ export const markVendorOnTheWay = (payload, options) => postData("/api/vendor/on
 export const markVendorPickupDone = (payload, options) => postData("/api/vendor/pickup-done", payload, options);
 export const completeVendorPickup = (payload, options) => postData("/api/vendor/complete", payload, options);
 export const setVendorAvailability = (payload, options) => postData("/api/vendor/availability", payload, options);
+/** Open orders nobody has taken yet (no customer name, phone or full address). */
+export async function getOrderBoard(payload, options) {
+  const response = await postData("/api/vendor/board", payload, options);
+  return {
+    posts: Array.isArray(response?.posts) ? response.posts : [],
+    radiusKm: response?.radiusKm ?? null,
+  };
+}
+export const acceptBoardOrder = (payload, options) => postData("/api/vendor/board/accept", payload, options);
+export const sendPriceOffer = (payload, options) => postData("/api/vendor/bids", payload, options);
+export const withdrawPriceOffer = (payload, options) => postData("/api/vendor/bids/withdraw", payload, options);
 
 export async function getVendorPushPublicKey(options) {
   const response = await getData("/api/vendor/push/public-key", undefined, options);

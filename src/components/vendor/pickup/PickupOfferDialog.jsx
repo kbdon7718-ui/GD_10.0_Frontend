@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Clock3, MapPin, Package, Scale, User, X } from "lucide-react";
+import { CheckCircle2, Clock3, IndianRupee, MapPin, Package, Scale, User, X } from "lucide-react";
 
 import {
   Dialog,
@@ -23,6 +23,7 @@ import {
   getRequestId,
   getScrapLabel,
 } from "./pickupFields";
+import PhotoStrip, { getPhotos } from "./PhotoStrip";
 
 function formatMmSs(totalSeconds) {
   const s = Math.max(0, Number(totalSeconds) || 0);
@@ -113,6 +114,8 @@ export default function PickupOfferDialog({
     return haversineKm(vendorLoc || null, getCoords(offer));
   }, [offer, vendorLoc]);
 
+  const photos = useMemo(() => getPhotos(offer), [offer]);
+  const expectedAmount = Number(offer?.expected_amount ?? offer?.expectedAmount);
   const [expired, setExpired] = useState(false);
   const offerKey = getRequestId(offer);
 
@@ -199,7 +202,15 @@ export default function PickupOfferDialog({
               <div className="gt-fact__label"><Clock3 className="size-3.5" aria-hidden="true" /> Pickup area</div>
               <div className="gt-fact__value pickup-offer-dialog__value">{area || "Shown on the map"}</div>
             </div>
+            {Number.isFinite(expectedAmount) && expectedAmount > 0 ? (
+              <div className="gt-fact gt-fact--wide">
+                <div className="gt-fact__label"><IndianRupee className="size-3.5" aria-hidden="true" /> Customer asks</div>
+                <div className="gt-fact__value">₹{Math.round(expectedAmount).toLocaleString("en-IN")}</div>
+              </div>
+            ) : null}
           </div>
+
+          <PhotoStrip photos={photos} size="sm" />
 
           {!online ? (
             <div className="gt-alert gt-alert--danger" role="alert">

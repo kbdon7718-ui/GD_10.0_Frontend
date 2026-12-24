@@ -596,3 +596,48 @@ fieldset.gt-field { border: 0; margin: 0; padding: 0; min-width: 0; }
 .gt-apply-done__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; width: 100%; }
 .gt-apply-done .gt-alert { width: 100%; text-align: left; }
 .mt-2 { margin-top: 0.5rem; }
+/* ---------- Account: two-section switch ---------- */
+.gt-account { display: flex; flex-direction: column; gap: 0.75rem; }
+.gt-seg--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* ---------- Customer reference photos ---------- */
+.gt-photos { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
+.gt-photos__row { display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.125rem; scrollbar-width: none; }
+.gt-photos__row::-webkit-scrollbar { display: none; }
+.gt-photos__thumb { display: block; width: 4.75rem; height: 4.75rem; padding: 0; border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; background: var(--muted); cursor: zoom-in; flex: none; }
+.gt-photos[data-size="sm"] .gt-photos__thumb { width: 4rem; height: 4rem; }
+.gt-photos__thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gt-photos__thumb:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.gt-photos__viewer { overflow: hidden; background: #0b0f19; border: 0; }
+.gt-photos__stage { position: relative; display: grid; place-items: center; min-height: 16rem; max-height: 80vh; color: #e2e8f0; gap: 0.5rem; }
+.gt-photos__stage img { max-width: 100%; max-height: 80vh; object-fit: contain; display: block; }
+.gt-photos__nav { position: absolute; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 0; border-radius: 999px; background: rgb(15 23 42 / 0.6); color: #fff; cursor: pointer; }
+.gt-photos__nav[data-side="left"] { left: 0.5rem; }
+.gt-photos__nav[data-side="right"] { right: 0.5rem; }
+.gt-photos__count { position: absolute; bottom: 0.625rem; left: 50%; transform: translateX(-50%); padding: 0.125rem 0.625rem; border-radius: 999px; background: rgb(15 23 42 / 0.6); color: #fff; font-size: 0.75rem; font-weight: 600; }
+
+/* ---------- Open orders board ---------- */
+.gt-posts { display: grid; gap: 0.75rem; list-style: none; margin: 0; padding: 0; }
+@media (min-width: 900px) { .gt-posts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gt-post { display: flex; flex-direction: column; gap: 0.625rem; height: 100%; padding: 0.875rem; border: 1px solid var(--border); border-radius: var(--gt-radius); background: var(--card); box-shadow: var(--gt-shadow-sm); }
+.gt-post__top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.gt-post__meta { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.gt-post__dist { margin-left: auto; font-weight: 600; color: var(--foreground); }
+.gt-post__title { display: flex; align-items: flex-start; gap: 0.375rem; margin: 0; font-size: 1rem; font-weight: 700; line-height: 1.35; }
+.gt-post__title > svg { margin-top: 0.2rem; flex: none; color: var(--primary); }
+.gt-post__sub { margin: 0; font-size: 0.8125rem; color: var(--muted-foreground); }
+.gt-post__prices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin: 0; }
+.gt-post__prices > div { padding: 0.5rem 0.625rem; border-radius: 0.75rem; background: var(--muted); min-width: 0; }
+.gt-post__prices dt { font-size: 0.6875rem; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
+.gt-post__prices dd { margin: 0.125rem 0 0; font-size: 0.9375rem; font-weight: 700; overflow-wrap: anywhere; }
+.gt-post__mine { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0.625rem; border-radius: 0.75rem; border: 1px dashed var(--border); font-size: 0.8125rem; }
+.gt-post__mine > svg { color: var(--primary); }
+.gt-post__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: auto; }
+.gt-post__actions > * { min-width: 0; }
+.gt-offer-form { display: flex; flex-direction: column; gap: 0.875rem; }
+.gt-field { display: flex; flex-direction: column; gap: 0.375rem; }
+.gt-job__price { display: inline-flex; align-items: center; gap: 0.25rem; margin: 0; font-size: 0.875rem; font-weight: 700; color: var(--success-surface-foreground); }
+@media (max-width: 380px) {
+  .gt-post__actions { grid-template-columns: minmax(0, 1fr); }
+  .gt-post__prices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

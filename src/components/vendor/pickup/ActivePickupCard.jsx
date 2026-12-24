@@ -1,5 +1,5 @@
 import React from "react";
-import { CheckCircle2, MapPin, Navigation, Package, Phone, Scale, Truck } from "lucide-react";
+import { CheckCircle2, IndianRupee, MapPin, Navigation, Package, Phone, Scale, Truck } from "lucide-react";
 
 import { Button } from "../../ui/button";
 import {
@@ -12,6 +12,7 @@ import {
   getEstimatedQty,
   getScrapLabel,
 } from "./pickupFields";
+import PhotoStrip, { getPhotos } from "./PhotoStrip";
 
 const STEPS = [
   { key: "assigned", label: "Accepted" },
@@ -63,6 +64,7 @@ export default function ActivePickupCard({
   const address = getAddress(pickup) || String(areaLabel || "").trim();
   const distance = getDistanceKm(pickup, vendorLoc || null);
   const onTheWay = status === "on_the_way";
+  const agreed = Number(pickup?.agreed_amount);
 
   return (
     <article className="gt-job" data-selected={selected ? "true" : "false"} data-status={status}>
@@ -94,6 +96,12 @@ export default function ActivePickupCard({
       </dl>
       {distance != null && address ? <p className="gt-job__address">{address}</p> : null}
       {pickup?.time_slot ? <p className="gt-job__address">Preferred time: {pickup.time_slot}</p> : null}
+      {Number.isFinite(agreed) && agreed > 0 ? (
+        <p className="gt-job__price">
+          <IndianRupee className="size-3.5" aria-hidden="true" /> Agreed price ₹{Math.round(agreed).toLocaleString("en-IN")}
+        </p>
+      ) : null}
+      <PhotoStrip photos={getPhotos(pickup)} size="sm" />
 
       <div className="gt-job__actions">
         {onTheWay ? (

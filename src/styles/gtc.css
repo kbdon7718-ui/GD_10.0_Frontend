@@ -641,3 +641,92 @@ fieldset.gt-field { border: 0; margin: 0; padding: 0; min-width: 0; }
   .gt-post__actions { grid-template-columns: minmax(0, 1fr); }
   .gt-post__prices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* ---------- Home: compact hero with a small online switch ---------- */
+.gt-hero { flex-wrap: nowrap; align-items: flex-start; padding: 1rem 1.125rem; gap: 0.75rem; }
+.gt-hero__text { flex: 1 1 auto; }
+.gt-hero__name { font-size: clamp(1.25rem, 5vw, 1.75rem); }
+.gt-online {
+  flex: none; min-height: 2.25rem; gap: 0.5rem; padding: 0.25rem 0.3125rem 0.25rem 0.75rem;
+  border-width: 1.5px; font-size: 0.8125rem; line-height: 1;
+}
+.gt-online__label { white-space: nowrap; }
+.gt-online__track { position: relative; display: inline-block; width: 2.25rem; height: 1.375rem; border-radius: 999px; background: rgb(255 255 255 / 0.28); transition: background-color 0.2s ease; }
+.gt-online .gt-online__knob { position: absolute; top: 0.1875rem; left: 0.1875rem; right: auto; width: 1rem; height: 1rem; margin: 0; border-radius: 999px; background: #ffffff; transform: none; opacity: 1; transition: transform 0.2s ease; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); }
+.gt-online[data-on="true"] .gt-online__track { background: #34d399; }
+.gt-online[data-on="true"] .gt-online__knob { transform: translateX(0.875rem); }
+.gt-online:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+
+/* Stats: one compact row instead of four big tiles */
+.gt-stats--compact { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.gt-stats--compact .gt-stat { flex-direction: column; align-items: flex-start; gap: 0.375rem; padding: 0.625rem; }
+.gt-stats--compact .gt-stat__icon { width: 1.75rem; height: 1.75rem; border-radius: 0.5rem; }
+.gt-stats--compact .gt-stat__icon svg { width: 0.9375rem; height: 0.9375rem; }
+.gt-stats--compact .gt-stat__value { font-size: 1rem; line-height: 1.2; overflow-wrap: anywhere; }
+.gt-stats--compact .gt-stat__label { font-size: 0.6875rem; line-height: 1.25; }
+@media (min-width: 900px) {
+  .gt-stats--compact .gt-stat { flex-direction: row; align-items: center; padding: 0.75rem; }
+  .gt-stats--compact .gt-stat__value { font-size: 1.125rem; }
+}
+
+/* Tips can be dismissed */
+.gt-setup__close { display: grid; place-items: center; width: 2rem; height: 2rem; margin-left: -0.25rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.gt-setup__close:hover { background: var(--accent); color: var(--foreground); }
+
+/* ---------- Map: list first on phones, shorter map, tap to move ---------- */
+@media (max-width: 1023.98px) {
+  .gt-pickup__grid .gt-side { order: -1; }
+  .gt-map { height: clamp(17rem, 44dvh, 26rem); }
+}
+.gt-map__lock {
+  position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: pan-y;
+}
+.gt-map__lock-hint {
+  display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.5rem 0.875rem; border-radius: 999px;
+  background: rgb(15 23 42 / 0.72); color: #ffffff; font-size: 0.8125rem; font-weight: 600;
+  box-shadow: var(--gt-shadow); pointer-events: none;
+}
+.gt-map__lock:focus-visible .gt-map__lock-hint { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ---------- Active pickup card ---------- */
+.gt-job__top { display: flex; align-items: center; gap: 0.5rem; }
+.gt-job__top .gt-job__head { flex: 1 1 auto; min-width: 0; }
+.gt-job__call {
+  flex: none; display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.5rem; padding: 0 0.875rem;
+  border-radius: 999px; background: var(--success-surface); color: var(--success-surface-foreground);
+  font-size: 0.875rem; font-weight: 700; text-decoration: none;
+}
+.gt-job__call:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.gt-job__next { margin: 0; padding: 0.625rem 0.75rem; border-radius: 0.75rem; background: var(--info-surface); color: var(--info-surface-foreground); font-size: 0.8125rem; font-weight: 600; line-height: 1.4; }
+.gt-job__rows { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; }
+.gt-job__rows li { display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; }
+.gt-job__rows li > svg { flex: none; margin-top: 0.1875rem; color: var(--muted-foreground); }
+.gt-job__rows li > span { min-width: 0; overflow-wrap: anywhere; }
+.gt-job__rows em { font-style: normal; font-weight: 600; color: var(--muted-foreground); }
+.gt-job__rows .gt-job__price { font-weight: 700; color: var(--success-surface-foreground); }
+.gt-job__rows .gt-job__price > svg { color: inherit; }
+.gt-job__row--2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+
+/* ---------- Small icon button (refresh) ---------- */
+.gt-panel__head--tight { flex-wrap: nowrap; align-items: flex-start; }
+.gt-icon-btn {
+  flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card); color: var(--foreground); cursor: pointer;
+}
+.gt-icon-btn:hover { background: var(--accent); }
+.gt-icon-btn:disabled { opacity: 0.6; cursor: wait; }
+.gt-icon-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ---------- Profile: alert settings ---------- */
+.gt-settings { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.875rem; border: 1px solid var(--border); border-radius: var(--gt-radius); }
+.gt-settings__row { display: flex; align-items: center; gap: 0.75rem; }
+.gt-settings__icon { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; background: var(--muted); color: var(--primary); }
+.gt-settings__title { font-weight: 700; font-size: 0.9375rem; }
+.gt-switch { flex: none; position: relative; width: 2.75rem; height: 1.625rem; padding: 0; border: 0; border-radius: 999px; background: var(--muted); box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; transition: background-color 0.2s ease; }
+.gt-switch > i { position: absolute; top: 0.1875rem; left: 0.1875rem; width: 1.25rem; height: 1.25rem; border-radius: 999px; background: #ffffff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 0.2s ease; }
+.gt-switch[aria-checked="true"] { background: var(--primary); box-shadow: none; }
+.gt-switch[aria-checked="true"] > i { transform: translateX(1.125rem); }
+.gt-switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* The global touch-target rule must not stretch these small controls. */
+.gt-settings .gt-switch, .gt-hero .gt-online .gt-online__track { min-height: 0; min-width: 0; box-sizing: border-box; }
+.gt-settings .gt-switch { width: 2.75rem; height: 1.625rem; flex: 0 0 2.75rem; border-radius: 999px; }

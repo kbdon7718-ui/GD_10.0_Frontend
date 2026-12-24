@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   BadgePercent,
+  Bell,
   BookOpen,
   CheckCircle2,
   Home,
@@ -9,11 +10,12 @@ import {
   LogOut,
   Mail,
   Phone,
-  Power,
   Search,
   Store,
   Truck,
   User,
+  Volume2,
+  VolumeX,
   Wallet,
 } from "lucide-react";
 
@@ -24,7 +26,9 @@ import { ErrorState } from "../ui/error-state";
 import { LoadingState } from "../ui/loading-state";
 import { CollectionPagination, usePaginatedItems } from "../ui/collection-pagination";
 import { RoleLayout } from "../RoleLayout";
-import { getVendorDashboardData, setVendorAvailability } from "../../api/vendor";
+import { getOrderBoard, getVendorDashboardData, setVendorAvailability } from "../../api/vendor";
+import { isSoundOn, notificationPermission, notify, playTune, primeAlerts, setSoundOn } from "../../utils/vendorAlerts";
+import { useNetworkStatus } from "./pickup/hooks/useNetworkStatus";
 import { useAuth } from "../../utils/authContext";
 import { useApiResource } from "../../utils/useApiResource";
 import PickupMap from "./pickup/PickupMap";
@@ -190,6 +194,62 @@ function AccountView({ ledger, outstanding, rates }) {
   );
 }
 
+function AlertSettings() {
+  const [sound, setSound] = useState(isSoundOn);
+  const [permission, setPermission] = useState(notificationPermission);
+  const toggleSound = () => {
+    const next = !sound;
+    setSoundOn(next);
+    setSound(next);
+    if (next) playTune("request", { force: true });
+  };
+  const askPermission = async () => {
+    try {
+      const result = await window.Notification.requestPermission();
+      setPermission(result);
+      if (result === "granted") toast.success("Notifications are on.");
+      else toast.error("Notifications are blocked. Allow them for this site in your browser settings.");
+    } catch (_e) {
+      toast.error("This browser cannot show notifications.");
+    }
+  };
+  return (
+    <div className="gt-settings" aria-label="Alerts">
+      <div className="gt-settings__row">
+        <span className="gt-settings__icon" aria-hidden="true">{sound ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}</span>
+        <div className="min-w-0 flex-1">
+          <div className="gt-settings__title">Alert sound</div>
+          <div className="gt-muted">A ringtone plays for new requests until you answer.</div>
+        </div>
+        <button type="button" className="gt-switch" role="switch" aria-checked={sound} onClick={toggleSound} aria-label="Alert sound">
+          <i aria-hidden="true" />
+        </button>
+      </div>
+      <div className="gt-settings__row">
+        <span className="gt-settings__icon" aria-hidden="true"><Bell className="size-4" /></span>
+        <div className="min-w-0 flex-1">
+          <div className="gt-settings__title">Phone notifications</div>
+          <div className="gt-muted">
+            {permission === "granted"
+              ? "On. You are notified even when the app is in the background."
+              : permission === "denied"
+                ? "Blocked. Allow notifications for this site in your browser settings."
+                : permission === "unsupported"
+                  ? "This browser cannot show notifications."
+                  : "Get notified when the app is in the background."}
+          </div>
+        </div>
+        {permission === "default" ? (
+          <Button variant="outline" size="sm" onClick={askPermission}>Turn on</Button>
+        ) : null}
+      </div>
+      <Button variant="outline" size="sm" className="self-start" onClick={() => playTune("request", { force: true })}>
+        <Volume2 aria-hidden="true" /> Play test sound
+      </Button>
+    </div>
+  );
+}
+
 function ProfileView({ vendor, vendorProfile, onLogout }) {
   const name = vendor.vendor_name || vendorProfile?.email || "Vendor";
   const rows = [
@@ -215,6 +275,7 @@ function ProfileView({ vendor, vendorProfile, onLogout }) {
           </div>
         ))}
       </dl>
+      <AlertSettings />
       <Button variant="outline" className="gt-btn-lg gt-btn-danger-outline" onClick={onLogout}>
         <LogOut aria-hidden="true" /> Log out
       </Button>
@@ -229,6 +290,12 @@ export function VendorDashboard() {
   const [availabilityPending, setAvailabilityPending] = useState(false);
   // Bumped when the vendor takes an order from the board so Home reloads active pickups.
   const [pickupsReload, setPickupsReload] = useState(0);
+  const [boardBadge, setBoardBadge] = useState(0);
+  const { online } = useNetworkStatus();
+
+  useEffect(() => {
+    primeAlerts();
+  }, []);
   const { data, loading, error, refetch } = useApiResource(getVendorDashboardData);
 
   const vendor = data?.vendor || null;
@@ -284,6 +351,56 @@ export function VendorDashboard() {
     </Button>
   );
 
+  // Watch the open orders board in the background: badge new nearby orders and
+  // tell the vendor when a customer picked someone else's offer.
+  const boardSeenRef = useRef(null);
+  const boardOfferStatusRef = useRef(new Map());
+  useEffect(() => {
+    if (!vendorId || !online) return undefined;
+    let stopped = false;
+    const check = async () => {
+      try {
+        const { posts } = await getOrderBoard({ vendor_id: vendorId });
+        if (stopped) return;
+        const first = boardSeenRef.current === null;
+        const seen = boardSeenRef.current || new Set();
+        let fresh = 0;
+        for (const p of posts) {
+          const near = p.distanceKm == null || p.distanceKm <= 20;
+          if (!seen.has(p.id) && !first && near) fresh += 1;
+          seen.add(p.id);
+          const prev = boardOfferStatusRef.current.get(p.id);
+          const now = p.myOffer?.status || null;
+          if (prev === "pending" && now === "declined") {
+            notify({ kind: "warn", title: "Your offer was not chosen", body: "The customer picked another offer.", tag: `declined-${p.id}` });
+          }
+          boardOfferStatusRef.current.set(p.id, now);
+        }
+        boardSeenRef.current = seen;
+        if (fresh) {
+          setBoardBadge((n) => n + fresh);
+          notify({
+            kind: "info",
+            title: fresh === 1 ? "New open order nearby" : `${fresh} new open orders nearby`,
+            body: "Open the Orders tab to take it or send your price.",
+            tag: "board-new",
+          });
+        }
+      } catch (_e) {
+        // the next check retries
+      }
+    };
+    check();
+    const id = setInterval(check, 60000);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+    };
+  }, [vendorId, online]);
+  useEffect(() => {
+    if (activeTab === "orders") setBoardBadge(0);
+  }, [activeTab]);
+
   const showBadge = stats.pending > 0 && activeTab !== "home";
   const navigationItems = [
     {
@@ -297,7 +414,17 @@ export function VendorDashboard() {
         </div>
       ),
     },
-    { value: "orders", label: "Orders", accessibleLabel: "Open orders", icon: <Store className="h-5 w-5" /> },
+    {
+      value: "orders",
+      label: "Orders",
+      accessibleLabel: boardBadge ? `Open orders, ${boardBadge} new` : "Open orders",
+      icon: (
+        <div className="relative">
+          <Store className="h-5 w-5" />
+          {boardBadge && activeTab !== "orders" ? <span className="gt-nav-dot scrapco-pulse-glow" /> : null}
+        </div>
+      ),
+    },
     { value: "account", label: "Account", accessibleLabel: "Sales, payments and rates", icon: <BookOpen className="h-5 w-5" /> },
     { value: "profile", label: "Profile", icon: <User className="h-5 w-5" /> },
   ];
@@ -349,25 +476,34 @@ export function VendorDashboard() {
             <div className="gt-hero__text">
               <p className="gt-hero__hello">{greeting()}</p>
               <h2 className="gt-hero__name">{displayName}</h2>
-              <p className="gt-hero__sub">
-                {available ? "You are online and can get pickup requests." : "You are offline. Go online to get requests."}
+              <p className="gt-hero__sub" role="status" aria-live="polite">
+                {!online
+                  ? "No internet. Requests will arrive when you are back online."
+                  : !available
+                    ? "You are offline. Turn on to get pickup requests."
+                    : stats.pending
+                      ? "New request waiting. Reply within 2 minutes."
+                      : stats.active
+                        ? `${stats.active} pickup${stats.active > 1 ? "s" : ""} in progress.`
+                        : "You are online. New requests will ring."}
               </p>
             </div>
             <button
               type="button"
               className="gt-online"
+              role="switch"
               data-on={available ? "true" : "false"}
               onClick={toggleAvailability}
               disabled={availabilityPending}
-              aria-pressed={available}
+              aria-checked={available}
+              aria-label={available ? "Online. Tap to go offline" : "Offline. Tap to go online"}
             >
-              <Power className="size-4" aria-hidden="true" />
-              <span>{available ? "Online" : "Offline"}</span>
-              <i className="gt-online__knob" aria-hidden="true" />
+              <span className="gt-online__label">{available ? "Online" : "Offline"}</span>
+              <i className="gt-online__track" aria-hidden="true"><i className="gt-online__knob" /></i>
             </button>
           </section>
 
-          <div className="gt-stats" role="list" aria-label="Today at a glance">
+          <div className="gt-stats gt-stats--compact" role="list" aria-label="Today at a glance">
             <div role="listitem">
               <StatTile icon={<Inbox className="size-5" />} label="New requests" value={stats.pending} tone={stats.pending ? "warn" : "default"} />
             </div>

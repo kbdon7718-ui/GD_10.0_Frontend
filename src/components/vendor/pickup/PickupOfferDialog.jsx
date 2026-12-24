@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
 import { CheckCircle2, Clock3, IndianRupee, MapPin, Package, Scale, User, X } from "lucide-react";
 
 import {
@@ -59,36 +58,6 @@ function CountdownRing({ value, urgent, label }) {
   );
 }
 
-function tryAlertNewOffer() {
-  try {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate([150, 60, 150]);
-    }
-  } catch (_e) {}
-
-  try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-    const ctx = new AudioContext();
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = "sine";
-    o.frequency.value = 880;
-    g.gain.value = 0.03;
-    o.connect(g);
-    g.connect(ctx.destination);
-    o.start();
-    setTimeout(() => {
-      try {
-        o.stop();
-        ctx.close();
-      } catch (_e) {}
-    }, 180);
-  } catch (_e) {
-    // Autoplay restrictions may block audio; ignore.
-  }
-}
-
 export default function PickupOfferDialog({
   open,
   offer,
@@ -121,12 +90,6 @@ export default function PickupOfferDialog({
 
   useEffect(() => {
     setExpired(false);
-  }, [open, offerKey]);
-
-  useEffect(() => {
-    if (!open) return;
-    tryAlertNewOffer();
-    toast("New pickup request");
   }, [open, offerKey]);
 
   useEffect(() => {

@@ -26,6 +26,7 @@ vi.mock("../api/vendor", () => ({
   sendVendorLiveLocation: vi.fn(async () => ({})),
   setVendorAvailability: vi.fn(async () => ({})),
   getVendorOfferReceiverUrl: () => "https://backend.example.com/api/offer",
+  getOrderBoard: vi.fn(async () => ({ posts: [], radiusKm: 1000 })),
 }));
 vi.mock("../utils/authContext", () => ({ useAuth: () => ({ logout: vi.fn() }) }));
 vi.mock("../utils/pushNotifications", () => ({ ensurePushSubscription: vi.fn() }));
@@ -116,8 +117,11 @@ test("going offline stops showing requests and tells the server", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Requests/ }));
   expect(screen.getByRole("button", { name: /Review and accept/ })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: /Online/ }));
+  const toggle = screen.getByRole("switch", { name: /Online/ });
+  expect(toggle).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(toggle);
   await waitFor(() => expect(vendorApi.setVendorAvailability).toHaveBeenLastCalledWith({ vendor_id: VENDOR, available: false }));
+  await waitFor(() => expect(screen.getByRole("switch", { name: /Offline/ })).toHaveAttribute("aria-checked", "false"));
   await waitFor(() => expect(screen.queryByRole("button", { name: /Review and accept/ })).toBeNull());
   expect(screen.getByText("You are offline")).toBeInTheDocument();
 });

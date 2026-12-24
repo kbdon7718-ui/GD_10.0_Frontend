@@ -6,13 +6,16 @@ import {
   CheckCircle2,
   Clock3,
   History,
+  Hand,
   Inbox,
+  Lock,
   Locate,
   MapPin,
   Maximize2,
   Package,
   Scale,
   Truck,
+  X,
   XCircle,
 } from "lucide-react";
 
@@ -27,13 +30,13 @@ import {
   sendVendorLiveLocation,
 } from "../../../api/vendor";
 import { ensurePushSubscription } from "../../../utils/pushNotifications";
+import { notify, startRinging, stopRinging } from "../../../utils/vendorAlerts";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { CollectionPagination, usePaginatedItems } from "../../ui/collection-pagination";
 import PickupOfferDialog from "./PickupOfferDialog";
 import CompletePickupDialog from "./CompletePickupDialog";
 import ActivePickupCard from "./ActivePickupCard";
-import VendorPickupHeader from "./VendorPickupHeader";
 import { useNetworkStatus } from "./hooks/useNetworkStatus";
 import { useOfferCountdown } from "./hooks/useOfferCountdown";
 import {
@@ -63,6 +66,7 @@ const INDIA_CENTER = { lat: 22.5, lng: 79 };
 const COLORS = { offer: "#f59e0b", job: "#4338ca", me: "#2563eb" };
 
 const notificationsSupported = () => typeof window !== "undefined" && "Notification" in window;
+const ALERTS_TIP_KEY = "gtc:alerts-tip-dismissed";
 
 function isToday(iso) {
   const d = new Date(iso);
@@ -139,6 +143,8 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
   // --- state -----------------------------------------------------------------
   const [vendorLoc, setVendorLoc] = useState(null);
+  const vendorLocRef = useRef(null);
+  vendorLocRef.current = vendorLoc;
   const [locationState, setLocationState] = useState(
     typeof navigator !== "undefined" && navigator.geolocation ? "pending" : "unsupported"
   ); // pending | granted | denied | unsupported
@@ -171,6 +177,16 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     notificationsSupported() && window.Notification.permission === "granted"
   );
   const [banner, setBanner] = useState(null);
+  // The map ignores scrolling and dragging until the vendor taps it, so the
+  // page scrolls normally on phones and with a mouse wheel.
+  const [mapUnlocked, setMapUnlocked] = useState(false);
+  const [alertsTipDismissed, setAlertsTipDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem(ALERTS_TIP_KEY) === "1";
+    } catch (_e) {
+      return false;
+    }
+  });
 
   // --- refs ------------------------------------------------------------------
   const mapEl = useRef(null);
@@ -185,6 +201,12 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   const dialogIdRef = useRef(null);
   const liveRef = useRef(live);
   const timersRef = useRef([]);
+  // Alert bookkeeping: what the vendor has already been told about.
+  const seenOfferIdsRef = useRef(new Set());
+  const lastOffersRef = useRef(new Map());
+  const lastActiveIdsRef = useRef(null);
+  const closedHereRef = useRef(new Set());
+  const segmentChosenRef = useRef(false);
 
   const addTimer = (fn, ms) => {
     const id = setTimeout(fn, ms);
@@ -238,7 +260,6 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
   const { paginatedItems: pagedHistory, paginationProps: historyPagination } = usePaginatedItems(serverHistory);
 
-  const mode = offers.length ? "offer" : jobs.length ? "assigned" : "idle";
   const doneToday = serverHistory.filter((h) => h.status === "completed" && isToday(h.completed_at || h.created_at)).length;
 
   useEffect(() => {
@@ -263,6 +284,40 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         setPickupsLoaded(true);
         return;
       }
+      // Tell the vendor about pickups that changed elsewhere: a customer chose
+      // their offer, or cancelled / switched partner.
+      const nextIds = new Set(result.active.map((p) => getRequestId(p)));
+      const prevIds = lastActiveIdsRef.current;
+      if (prevIds) {
+        for (const p of result.active) {
+          const id = getRequestId(p);
+          if (prevIds.has(id) || handledRef.current.has(id)) continue;
+          const who = getCustomer(p).display;
+          notify({
+            kind: "success",
+            title: "New pickup assigned to you",
+            body: `${who} chose you. It is in Active pickups.`,
+            tag: `assigned-${id}`,
+          });
+          setSegment("active");
+          setSelectedId(id);
+        }
+        for (const id of prevIds) {
+          if (nextIds.has(id) || closedHereRef.current.has(id)) continue;
+          const finished = result.history.find((h) => getRequestId(h) === id);
+          if (finished?.status === "completed") continue;
+          notify({
+            kind: "warn",
+            title: finished?.status === "cancelled" ? "Pickup cancelled by the customer" : "Customer chose another partner",
+            body: finished?.status === "cancelled"
+              ? `${getCustomer(finished).display} cancelled this pickup. You do not need to go.`
+              : "This pickup was removed from your list. You do not need to go.",
+            tag: `removed-${id}`,
+          });
+        }
+      }
+      lastActiveIdsRef.current = nextIds;
+
       setServerActive(result.active);
       setServerHistory(result.history);
       setPickupsLoaded(true);
@@ -345,8 +400,6 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   // Heartbeat: a phone lying still may not report new GPS fixes, so re-send the
   // last position every minute while online. The dispatcher offers new pickups
   // to vendors seen in the last few minutes first.
-  const vendorLocRef = useRef(vendorLoc);
-  vendorLocRef.current = vendorLoc;
   useEffect(() => {
     if (!live) return undefined;
     const id = setInterval(() => {
@@ -369,6 +422,31 @@ export default function PickupMap({ vendorId, available = true, active = true, s
           if (id === dialogIdRef.current) return true;
           return !handledRef.current.has(id) && !jobIdsRef.current.has(id);
         });
+      // New requests ring; requests that vanish unanswered get a short notice.
+      const nextMap = new Map(cleaned.map((o) => [getRequestId(o), o]));
+      for (const [id, o] of nextMap) {
+        if (seenOfferIdsRef.current.has(id)) continue;
+        seenOfferIdsRef.current.add(id);
+        const dist = getDistanceKm(o, vendorLocRef.current);
+        notify({
+          kind: "request",
+          silent: true, // the ring loop plays the tune
+          title: "New pickup request",
+          body: [getScrapLabel(o, scrapNames) || "Scrap", dist != null ? formatDistance(dist) : null].filter(Boolean).join(" · "),
+          tag: `offer-${id}`,
+        });
+      }
+      for (const [id] of lastOffersRef.current) {
+        if (nextMap.has(id) || handledRef.current.has(id) || jobIdsRef.current.has(id)) continue;
+        stopRinging(`offer:${id}`);
+        notify({
+          kind: "warn",
+          title: "Request closed",
+          body: "Another vendor took it, or the 2 minutes ran out.",
+          tag: `closed-${id}`,
+        });
+      }
+      lastOffersRef.current = nextMap;
       setOffers(cleaned);
 
       if (!dialogIdRef.current) {
@@ -381,6 +459,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     } catch (_e) {
       // keep the last known list; the next poll retries
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vendorId]);
 
   useEffect(() => {
@@ -394,6 +473,21 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     const id = setInterval(pollOffers, OFFER_POLL_MS);
     return () => clearInterval(id);
   }, [vendorId, live, pollOffers]);
+
+  // Ring while a request is waiting for an answer in the dialog.
+  useEffect(() => {
+    if (!dialogOfferId || offerVisualState) return undefined;
+    const key = `offer:${dialogOfferId}`;
+    startRinging(key);
+    return () => stopRinging(key);
+  }, [dialogOfferId, offerVisualState]);
+
+  // Open the list where the action is: requests first, otherwise active pickups.
+  useEffect(() => {
+    if (segmentChosenRef.current || !pickupsLoaded) return;
+    segmentChosenRef.current = true;
+    if (!offers.length && jobs.length) setSegment("active");
+  }, [pickupsLoaded, offers.length, jobs.length]);
 
   // Close the dialog when its offer disappears (expired or taken).
   useEffect(() => {
@@ -414,7 +508,8 @@ export default function PickupMap({ vendorId, available = true, active = true, s
           streetViewControl: false,
           fullscreenControl: true,
           clickableIcons: false,
-          gestureHandling: "greedy",
+          gestureHandling: "none",
+          keyboardShortcuts: false,
         });
       }
       setMapState("ready");
@@ -506,6 +601,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     if (!coords || !mapObj.current) return;
     mapObj.current.panTo({ lat: coords.lat, lng: coords.lng });
     mapObj.current.setZoom(zoom);
+    setMapUnlocked(true);
     document.querySelector(".gt-mapcard")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }, []);
 
@@ -569,6 +665,23 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     }
   }, [mapState, vendorLoc, offers, jobs, selectedJob, pinIcon, fitAll]);
 
+  // Map lock: tap the map to move it; it locks again when scrolled away or on another tab.
+  useEffect(() => {
+    if (mapState !== "ready" || !mapObj.current) return;
+    mapObj.current.setOptions({ gestureHandling: mapUnlocked ? "greedy" : "none", keyboardShortcuts: mapUnlocked });
+  }, [mapState, mapUnlocked]);
+  useEffect(() => {
+    if (!active) setMapUnlocked(false);
+  }, [active]);
+  useEffect(() => {
+    if (!mapUnlocked || !mapEl.current || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(([entry]) => {
+      if (entry && entry.intersectionRatio < 0.35) setMapUnlocked(false);
+    }, { threshold: [0, 0.35] });
+    io.observe(mapEl.current);
+    return () => io.disconnect();
+  }, [mapUnlocked]);
+
   // The map is hidden (not unmounted) on other tabs; repaint when it comes back.
   useEffect(() => {
     if (!active || !mapObj.current || !window.google?.maps) return undefined;
@@ -621,7 +734,10 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
   // --- actions ---------------------------------------------------------------
   const closeDialog = useCallback(() => {
-    if (dialogIdRef.current) dismissedRef.current.add(dialogIdRef.current);
+    if (dialogIdRef.current) {
+      dismissedRef.current.add(dialogIdRef.current);
+      stopRinging(`offer:${dialogIdRef.current}`);
+    }
     setDialogOfferId(null);
     setOfferVisualState(null);
   }, []);
@@ -652,6 +768,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
           longitude: coords?.lng ?? null,
         };
         handledRef.current.add(id);
+        stopRinging(`offer:${id}`);
         setOfferVisualState("accepted");
         setOptimisticJobs((prev) => (prev.some((p) => getRequestId(p) === id) ? prev : [job, ...prev]));
         setSelectedId(id);
@@ -667,6 +784,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       } else {
         await rejectVendorOffer({ vendor_id: vendorId, request_id: id });
         handledRef.current.add(id);
+        stopRinging(`offer:${id}`);
         setOfferVisualState("rejected");
         toast("Request passed to another vendor");
         addTimer(() => {
@@ -678,7 +796,8 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     } catch (e) {
       const gone = e?.status === 409 || e?.status === 400 || e?.status === 404;
       if (gone) {
-        toast.error("This request is no longer available.");
+        stopRinging(`offer:${id}`);
+        notify({ kind: "warn", title: "This request is no longer available", body: "Another vendor took it first.", tag: `closed-${id}` });
         handledRef.current.add(id);
         setOffers((prev) => prev.filter((o) => getRequestId(o) !== id));
         setDialogOfferId(null);
@@ -746,6 +865,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       }
 
       setCompleteDone(true);
+      closedHereRef.current.add(id);
       setStatusOverride((prev) => ({ ...prev, [id]: "completed" }));
       // Show it in history straight away; the next server refresh replaces it.
       setServerHistory((prev) =>
@@ -797,7 +917,13 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
   // --- render ----------------------------------------------------------------
   const dialogAreaLabel = dialogOffer ? areaLabels[getRequestId(dialogOffer)] : "";
-  const showAlertsTip = live && !pushEnabled && notificationsSupported();
+  const showAlertsTip = live && !pushEnabled && notificationsSupported() && !alertsTipDismissed;
+  const dismissAlertsTip = () => {
+    setAlertsTipDismissed(true);
+    try {
+      window.localStorage.setItem(ALERTS_TIP_KEY, "1");
+    } catch (_e) {}
+  };
 
   return (
     <div className="gt-pickup vendor-pickup-map">
@@ -814,14 +940,6 @@ export default function PickupMap({ vendorId, available = true, active = true, s
           </div>
         </div>
       ) : null}
-
-      <VendorPickupHeader
-        mode={mode}
-        online={online}
-        available={available}
-        activeCount={jobs.length}
-        pendingCount={offers.length}
-      />
 
       {locationState === "denied" || locationState === "unsupported" ? (
         <div className="gt-setup" role="alert">
@@ -846,6 +964,9 @@ export default function PickupMap({ vendorId, available = true, active = true, s
             <div className="gt-setup__text">Get a notification for each new request, even when this tab is in the background.</div>
           </div>
           <Button variant="outline" onClick={enableNotifications}>Turn on</Button>
+          <button type="button" className="gt-setup__close" onClick={dismissAlertsTip} aria-label="Hide this tip">
+            <X className="size-4" aria-hidden="true" />
+          </button>
         </div>
       ) : null}
 
@@ -862,6 +983,14 @@ export default function PickupMap({ vendorId, available = true, active = true, s
               </div>
             )}
 
+            {MAP_ENABLED && mapState === "ready" && !mapUnlocked ? (
+              <button type="button" className="gt-map__lock" onClick={() => setMapUnlocked(true)} aria-label="Tap to move the map">
+                <span className="gt-map__lock-hint">
+                  <Hand className="size-4" aria-hidden="true" /> Tap to move the map
+                </span>
+              </button>
+            ) : null}
+
             {mapState === "loading" ? <div className="gt-map__overlay"><span className="gt-spinner" aria-hidden="true" /> Loading map…</div> : null}
             {mapState === "error" ? <div className="gt-map__overlay gt-map__overlay--error" role="alert">{mapError}</div> : null}
 
@@ -874,6 +1003,11 @@ export default function PickupMap({ vendorId, available = true, active = true, s
                   <button type="button" className="gt-map__tool" onClick={fitAll} aria-label="Show all pickups" title="Show all">
                     <Maximize2 className="size-5" />
                   </button>
+                  {mapUnlocked ? (
+                    <button type="button" className="gt-map__tool" data-on="true" onClick={() => setMapUnlocked(false)} aria-label="Lock the map" title="Lock the map">
+                      <Lock className="size-5" />
+                    </button>
+                  ) : null}
                   {notificationsSupported() ? (
                     <button
                       type="button"

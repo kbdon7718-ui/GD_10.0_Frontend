@@ -15,8 +15,11 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'New pickup offer';
   const options = {
     body: payload.body || '',
-    icon: '/manifest.json',
-    badge: '/manifest.json',
+    icon: '/logo192.png',
+    badge: '/favicon.ico',
+    // Long buzz so a vendor notices a new request with the phone in a pocket.
+    vibrate: [250, 100, 250, 100, 400],
+    renotify: true,
     data: {
       url: payload.url || '/',
       ...(payload.data || {}),

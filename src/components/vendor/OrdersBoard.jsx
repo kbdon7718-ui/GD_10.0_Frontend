@@ -234,17 +234,24 @@ export default function OrdersBoard({ vendorId, active, onTaken }) {
 
   return (
     <section className="gt-panel" aria-labelledby="board-title">
-      <header className="gt-panel__head">
-        <div>
+      <header className="gt-panel__head gt-panel__head--tight">
+        <div className="min-w-0">
           <h2 id="board-title" className="gt-panel__title">Open orders</h2>
           <p className="gt-muted">
             Orders no one has taken yet{radiusKm ? `, within ${radiusKm.toLocaleString("en-IN")} km` : ""}. Take one, or offer
             your price.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading} aria-label="Refresh open orders">
-          <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden="true" /> Refresh
-        </Button>
+        <button
+          type="button"
+          className="gt-icon-btn"
+          onClick={load}
+          disabled={loading}
+          aria-label="Refresh open orders"
+          title="Refresh"
+        >
+          <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+        </button>
       </header>
 
       <div className="gt-chip-row" role="group" aria-label="Filter orders">

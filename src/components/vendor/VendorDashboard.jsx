@@ -321,6 +321,7 @@ function ProfileView({ vendor, vendorProfile, vendorId, onLogout }) {
       <Button variant="outline" className="gt-btn-lg gt-btn-danger-outline" onClick={onLogout}>
         <LogOut aria-hidden="true" /> Log out
       </Button>
+      <p className="gt-muted gt-credit">Item pictures: Google Noto Emoji (CC BY 4.0)</p>
     </section>
   );
 }

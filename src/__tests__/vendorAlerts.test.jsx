@@ -107,14 +107,14 @@ test("a pickup assigned elsewhere (customer chose you) is announced and opens Ac
   await waitFor(() =>
     expect(alerts.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "success", title: "New pickup assigned to you" }))
   );
-  expect(await screen.findByText(/Next: call the customer/)).toBeInTheDocument();
+  expect(await screen.findByText(/Call the customer to confirm/)).toBeInTheDocument();
 });
 
 test("a pickup cancelled by the customer is announced", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   api.pickups = { active: [JOB], history: [], available: true };
   renderPortal();
-  expect(await screen.findByText(/Next: call the customer/)).toBeInTheDocument();
+  expect(await screen.findByText(/Call the customer to confirm/)).toBeInTheDocument();
   api.pickups = { active: [], history: [{ ...JOB, status: "cancelled", cancelled_at: new Date().toISOString() }], available: true };
   await act(async () => {
     await vi.advanceTimersByTimeAsync(30500);

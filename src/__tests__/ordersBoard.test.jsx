@@ -24,8 +24,8 @@ const POST = {
   area: "Sector 5, Narnaul",
   distanceKm: 3.2,
   items: [
-    { name: "Iron", unit: "kg", quantity: 25 },
-    { name: "Split AC", unit: "unit", quantity: 1 },
+    { name: "Iron", unit: "kg", quantity: 25, category: "recyclables" },
+    { name: "Split AC", unit: "unit", quantity: 1, category: "large_appliances" },
   ],
   estimatedAmount: 4620,
   expectedAmount: 5000,
@@ -33,29 +33,60 @@ const POST = {
   offersCount: 2,
   myOffer: null,
 };
+const POST_2 = {
+  ...POST,
+  id: "p-2",
+  area: "Civil Lines, Gorakhpur",
+  distanceKm: 300,
+  items: [{ name: "Laptop", unit: "unit", quantity: 3, category: "e_waste" }],
+  expectedAmount: null,
+  estimatedAmount: 1200,
+  photos: [],
+  offersCount: 0,
+  myOffer: { amount: 700, note: "Today", status: "pending" },
+};
 
 beforeEach(() => {
-  api.posts = [POST, { ...POST, id: "p-2", distanceKm: 300, expectedAmount: null, photos: [], myOffer: { amount: 700, note: "Today", status: "pending" } }];
+  window.localStorage.clear();
+  api.posts = [POST, POST_2];
   vi.clearAllMocks();
 });
 afterEach(cleanup);
 
-test("open orders show items, prices, photos and area, but no private details", async () => {
+const posts = () => screen.findAllByRole("article");
+const openFilter = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: /^Filter orders/ }));
+  return screen.findByRole("dialog");
+};
+
+test("the feed shows each order like a post: place, photos, price, items and no private details", async () => {
   render(<OrdersBoard vendorId={VENDOR} active />);
-  const first = (await screen.findAllByRole("article"))[0];
-  expect(within(first).getByText(/Iron 25 kg · Split AC × 1/)).toBeInTheDocument();
-  expect(within(first).getByText(/Sector 5, Narnaul · Morning/)).toBeInTheDocument();
+  const first = (await posts())[0];
+  expect(within(first).getByText("Sector 5, Narnaul")).toBeInTheDocument();
+  expect(within(first).getByText(/3\.2 km away/)).toBeInTheDocument();
   expect(within(first).getByText("₹5,000")).toBeInTheDocument();
-  expect(within(first).getByText("≈ ₹4,620")).toBeInTheDocument();
+  expect(within(first).getByText("customer asks")).toBeInTheDocument();
+  expect(within(first).getByText("2 offers so far")).toBeInTheDocument();
+  expect(within(first).getByText(/Iron 25 kg · Split AC × 1/)).toBeInTheDocument();
+  expect(within(first).getByText(/Morning pickup · ScrapCo rate ≈ ₹4,620/)).toBeInTheDocument();
   expect(within(first).getAllByRole("button", { name: /Open photo/ })).toHaveLength(2);
   expect(within(first).getByRole("button", { name: /Accept at ₹5,000/ })).toBeInTheDocument();
+  expect(screen.getByText("2 orders · nearest first")).toBeInTheDocument();
   expect(vendorApi.getOrderBoard).toHaveBeenCalledWith({ vendor_id: VENDOR });
+});
+
+test("an order without photos shows its item pictures instead", async () => {
+  render(<OrdersBoard vendorId={VENDOR} active />);
+  const second = (await posts())[1];
+  expect(within(second).queryByRole("button", { name: /Open photo/ })).toBeNull();
+  expect(within(second).getByText("No photos added")).toBeInTheDocument();
+  expect(within(second).getByText("Open to offers")).toBeInTheDocument();
 });
 
 test("taking an order asks for confirmation, then hands it to Home", async () => {
   const onTaken = vi.fn();
   render(<OrdersBoard vendorId={VENDOR} active onTaken={onTaken} />);
-  const first = (await screen.findAllByRole("article"))[0];
+  const first = (await posts())[0];
   fireEvent.click(within(first).getByRole("button", { name: /Accept at ₹5,000/ }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(/customer's price of ₹5,000/)).toBeInTheDocument();
@@ -66,7 +97,7 @@ test("taking an order asks for confirmation, then hands it to Home", async () =>
 
 test("a vendor can offer their own price with a note", async () => {
   render(<OrdersBoard vendorId={VENDOR} active />);
-  const first = (await screen.findAllByRole("article"))[0];
+  const first = (await posts())[0];
   fireEvent.click(within(first).getByRole("button", { name: /Make offer/ }));
   const dialog = await screen.findByRole("dialog");
   const price = within(dialog).getByLabelText("Your price in rupees");
@@ -79,24 +110,76 @@ test("a vendor can offer their own price with a note", async () => {
   );
 });
 
-test("filters: nearby and my offers; a pending offer can be withdrawn", async () => {
+test("a pending offer is shown on the post and can be withdrawn", async () => {
   render(<OrdersBoard vendorId={VENDOR} active />);
-  await screen.findAllByRole("article");
-  fireEvent.click(screen.getByRole("button", { name: /Within 20 km \(1\)/ }));
-  expect(screen.getAllByRole("article")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: /My offers \(1\)/ }));
-  const mine = screen.getByRole("article");
-  expect(within(mine).getByText("₹700")).toBeInTheDocument();
-  expect(within(mine).getByText("Waiting for customer")).toBeInTheDocument();
-  fireEvent.click(within(mine).getByRole("button", { name: "Withdraw" }));
+  const second = (await posts())[1];
+  expect(within(second).getByText("₹700")).toBeInTheDocument();
+  expect(within(second).getByText("Waiting for the customer")).toBeInTheDocument();
+  fireEvent.click(within(second).getByRole("button", { name: "Withdraw" }));
   await waitFor(() => expect(vendorApi.withdrawPriceOffer).toHaveBeenCalledWith({ vendor_id: VENDOR, request_id: "p-2" }));
+});
+
+test("filter sheet: distance narrows the feed, shows a removable chip and a live count", async () => {
+  render(<OrdersBoard vendorId={VENDOR} active />);
+  await posts();
+  const sheet = await openFilter();
+  expect(within(sheet).getByRole("button", { name: "Show 2 orders" })).toBeInTheDocument();
+  fireEvent.click(within(sheet).getByRole("button", { name: "20 km" }));
+  expect(within(sheet).getByRole("button", { name: "Show 1 order" })).toBeInTheDocument();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Show 1 order" }));
+
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  expect(screen.getByText("1 order of 2 · nearest first")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Filter orders, 1 active" })).toBeInTheDocument();
+  expect(JSON.parse(window.localStorage.getItem("gtc:orders-filter")).maxKm).toBe(20);
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove filter Within 20 km" }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+});
+
+test("filter sheet: scrap type, my offers and sort order", async () => {
+  render(<OrdersBoard vendorId={VENDOR} active />);
+  await posts();
+  let sheet = await openFilter();
+  fireEvent.click(within(sheet).getByRole("button", { name: "E-waste" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Show 1 order" }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  expect(within(screen.getByRole("article")).getByText("Civil Lines, Gorakhpur")).toBeInTheDocument();
+
+  sheet = await openFilter();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Reset" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "My offers" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Newest" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Show 1 order" }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  expect(screen.getByText("1 order of 2 · newest first")).toBeInTheDocument();
+});
+
+test("filters that hide everything explain why and can be cleared", async () => {
+  render(<OrdersBoard vendorId={VENDOR} active />);
+  await posts();
+  const sheet = await openFilter();
+  fireEvent.change(within(sheet).getByPlaceholderText("Search item or area"), { target: { value: "zzz" } });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Show 0 orders" }));
+  expect(await screen.findByText("No orders match your filters")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+});
+
+test("filters are remembered the next time Orders opens", async () => {
+  window.localStorage.setItem("gtc:orders-filter", JSON.stringify({ maxKm: 5, sort: "newest" }));
+  render(<OrdersBoard vendorId={VENDOR} active />);
+  // Only the 3.2 km order is within 5 km, and the newest-first order is remembered too.
+  expect(await screen.findAllByRole("article")).toHaveLength(1);
+  expect(screen.getByText("1 order of 2 · newest first")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Remove filter Within 5 km" })).toBeInTheDocument();
 });
 
 test("another vendor taking the order first shows a clear message", async () => {
   vendorApi.acceptBoardOrder.mockRejectedValueOnce(Object.assign(new Error("conflict"), { status: 409 }));
   const { toast } = await import("sonner");
   render(<OrdersBoard vendorId={VENDOR} active />);
-  const first = (await screen.findAllByRole("article"))[0];
+  const first = (await posts())[0];
   fireEvent.click(within(first).getByRole("button", { name: /Accept at ₹5,000/ }));
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /Take order/ }));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Another vendor took this order first."));

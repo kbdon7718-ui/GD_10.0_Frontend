@@ -920,7 +920,10 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   // --- render ----------------------------------------------------------------
   const dialogAreaLabel = dialogOffer ? areaLabels[getRequestId(dialogOffer)] : "";
   const pushSupport = getPushSupport();
-  const showAlertsTip = live && !pushEnabled && pushSupport !== "unsupported" && pushSupport !== "on" && !alertsTipDismissed;
+  // One thin tip at a time, so the work (requests and pickups) stays at the top of the screen.
+  const showLocationTip = locationState === "denied" || locationState === "unsupported";
+  const showAlertsTip =
+    !showLocationTip && live && !pushEnabled && pushSupport !== "unsupported" && pushSupport !== "on" && !alertsTipDismissed;
   const dismissAlertsTip = () => {
     setAlertsTipDismissed(true);
     try {
@@ -944,16 +947,16 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         </div>
       ) : null}
 
-      {locationState === "denied" || locationState === "unsupported" ? (
+      {showLocationTip ? (
         <div className="gt-setup gt-setup--slim" role="alert">
           <MapPin className="size-5" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="gt-setup__title">Location is off</div>
-            <div className="gt-setup__text">
-              {locationState === "unsupported"
-                ? "This browser cannot share your location. Open the portal in Chrome or Safari."
-                : "Allow location in your browser settings so nearby requests reach you."}
+            <div className="gt-setup__title">
+              {locationState === "unsupported" ? "Location is not available here" : "Location is off. Allow it to get nearby requests."}
             </div>
+            {locationState === "unsupported" ? (
+              <div className="gt-setup__text">Open the portal in Chrome or Safari.</div>
+            ) : null}
           </div>
           {locationState === "denied" ? <Button variant="outline" onClick={retryLocation}>Try again</Button> : null}
         </div>
@@ -964,11 +967,9 @@ export default function PickupMap({ vendorId, available = true, active = true, s
           <Bell className="size-5" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <div className="gt-setup__title">Get notified about new requests</div>
-            <div className="gt-setup__text">
-              {pushSupport === "install-needed" || pushSupport === "blocked"
-                ? PUSH_REASON_TEXT[pushSupport]
-                : "Works even when the app is closed."}
-            </div>
+            {pushSupport === "install-needed" || pushSupport === "blocked" ? (
+              <div className="gt-setup__text">{PUSH_REASON_TEXT[pushSupport]}</div>
+            ) : null}
           </div>
           {pushSupport === "off" ? <Button variant="outline" onClick={enableNotifications}>Turn on</Button> : null}
           <button type="button" className="gt-setup__close" onClick={dismissAlertsTip} aria-label="Hide this tip">

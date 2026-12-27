@@ -16,8 +16,8 @@ import PhotoStrip, { getPhotos } from "./PhotoStrip";
 
 // What the vendor should do now, in plain words.
 const NEXT_STEP = {
-  assigned: "Accepted. Next: call the customer to confirm, then tap “Start trip” when you leave.",
-  on_the_way: "On the way. Next: weigh the scrap with the customer, pay them, then tap “Complete pickup”.",
+  assigned: "Call the customer to confirm, then tap Start trip when you leave.",
+  on_the_way: "Weigh the scrap with the customer, pay them, then tap Complete pickup.",
 };
 
 /**
@@ -66,7 +66,6 @@ export default function ActivePickupCard({
         ) : null}
       </div>
 
-      {NEXT_STEP[status] ? <p className="gt-job__next">{NEXT_STEP[status]}</p> : null}
 
       <ul className="gt-job__rows">
         <li>
@@ -99,8 +98,6 @@ export default function ActivePickupCard({
         )}
       </ul>
 
-      <PhotoStrip photos={getPhotos(pickup)} size="sm" />
-
       <div className="gt-job__actions">
         {onTheWay ? (
           <Button className="gt-btn-lg gt-btn-success" disabled={pending || !online} onClick={onComplete}>
@@ -111,6 +108,7 @@ export default function ActivePickupCard({
             <Truck aria-hidden="true" /> Start trip
           </Button>
         )}
+        {NEXT_STEP[status] ? <p className="gt-job__hint">{NEXT_STEP[status]}</p> : null}
         <div className="gt-job__row gt-job__row--2">
           <Button variant="outline" onClick={onDirections}>
             <Navigation aria-hidden="true" /> Directions
@@ -119,12 +117,15 @@ export default function ActivePickupCard({
             <MapPin aria-hidden="true" /> On map
           </Button>
         </div>
-        {!onTheWay ? (
-          <button type="button" className="gt-link" disabled={pending || !online} onClick={onComplete}>
-            Already picked up? Mark complete
-          </button>
-        ) : null}
       </div>
+
+      <PhotoStrip photos={getPhotos(pickup)} size="sm" label="Photos from the customer" />
+
+      {!onTheWay ? (
+        <button type="button" className="gt-link" disabled={pending || !online} onClick={onComplete}>
+          Already picked up? Mark complete
+        </button>
+      ) : null}
     </article>
   );
 }

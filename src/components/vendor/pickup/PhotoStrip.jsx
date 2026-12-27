@@ -13,6 +13,55 @@ export function getPhotos(source) {
     .slice(0, 4);
 }
 
+/** Full-screen viewer for a list of photos, opened at `index` (null = closed). */
+export function PhotoViewer({ photos, index, onIndexChange, onClose, onBroken, label = "Customer photos" }) {
+  const list = photos || [];
+  const current = index == null || !list.length ? null : list[Math.min(index, list.length - 1)];
+  const at = index == null ? 0 : Math.min(index, Math.max(0, list.length - 1));
+  return (
+    <Dialog open={current != null} onOpenChange={(v) => (v ? null : onClose?.())}>
+      <DialogContent className="gt-photos__viewer p-0 sm:max-w-2xl">
+        <DialogTitle className="sr-only">{label}</DialogTitle>
+        <DialogDescription className="sr-only">
+          Photo {at + 1} of {list.length}
+        </DialogDescription>
+        {current ? (
+          <div className="gt-photos__stage">
+            <img src={current} alt={`${label} ${at + 1}`} onError={() => onBroken?.(current)} />
+            {list.length > 1 ? (
+              <>
+                <button
+                  type="button"
+                  className="gt-photos__nav"
+                  data-side="left"
+                  onClick={() => onIndexChange?.((at - 1 + list.length) % list.length)}
+                  aria-label="Previous photo"
+                >
+                  <ChevronLeft className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  className="gt-photos__nav"
+                  data-side="right"
+                  onClick={() => onIndexChange?.((at + 1) % list.length)}
+                  aria-label="Next photo"
+                >
+                  <ChevronRight className="size-5" />
+                </button>
+                <span className="gt-photos__count">{at + 1} / {list.length}</span>
+              </>
+            ) : null}
+          </div>
+        ) : (
+          <div className="gt-photos__stage gt-muted">
+            <ImageOff className="size-6" aria-hidden="true" /> Photo unavailable
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * Customer reference photos. Thumbnails open a full-size viewer so the vendor
  * can judge the amount and condition of the scrap before accepting.
@@ -24,7 +73,6 @@ export default function PhotoStrip({ photos, label = "Customer photos", size = "
   if (!list.length) return null;
 
   const markBroken = (url) => setBroken((prev) => new Set(prev).add(url));
-  const current = open == null ? null : list[Math.min(open, list.length - 1)];
 
   return (
     <div className="gt-photos" data-size={size}>
@@ -38,47 +86,7 @@ export default function PhotoStrip({ photos, label = "Customer photos", size = "
           </li>
         ))}
       </ul>
-
-      <Dialog open={current != null} onOpenChange={(v) => (v ? null : setOpen(null))}>
-        <DialogContent className="gt-photos__viewer p-0 sm:max-w-2xl">
-          <DialogTitle className="sr-only">{label}</DialogTitle>
-          <DialogDescription className="sr-only">
-            Photo {open == null ? 0 : open + 1} of {list.length}
-          </DialogDescription>
-          {current ? (
-            <div className="gt-photos__stage">
-              <img src={current} alt={`${label} ${open + 1}`} onError={() => markBroken(current)} />
-              {list.length > 1 ? (
-                <>
-                  <button
-                    type="button"
-                    className="gt-photos__nav"
-                    data-side="left"
-                    onClick={() => setOpen((i) => (i - 1 + list.length) % list.length)}
-                    aria-label="Previous photo"
-                  >
-                    <ChevronLeft className="size-5" />
-                  </button>
-                  <button
-                    type="button"
-                    className="gt-photos__nav"
-                    data-side="right"
-                    onClick={() => setOpen((i) => (i + 1) % list.length)}
-                    aria-label="Next photo"
-                  >
-                    <ChevronRight className="size-5" />
-                  </button>
-                  <span className="gt-photos__count">{open + 1} / {list.length}</span>
-                </>
-              ) : null}
-            </div>
-          ) : (
-            <div className="gt-photos__stage gt-muted">
-              <ImageOff className="size-6" aria-hidden="true" /> Photo unavailable
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <PhotoViewer photos={list} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} onBroken={markBroken} label={label} />
     </div>
   );
 }

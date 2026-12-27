@@ -945,14 +945,14 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       ) : null}
 
       {locationState === "denied" || locationState === "unsupported" ? (
-        <div className="gt-setup" role="alert">
+        <div className="gt-setup gt-setup--slim" role="alert">
           <MapPin className="size-5" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="gt-setup__title">Turn on location to get requests</div>
+            <div className="gt-setup__title">Location is off</div>
             <div className="gt-setup__text">
               {locationState === "unsupported"
                 ? "This browser cannot share your location. Open the portal in Chrome or Safari."
-                : "Requests are sent to the nearest vendor, so we need your location. Allow location for this site in your browser settings, then tap Try again."}
+                : "Allow location in your browser settings so nearby requests reach you."}
             </div>
           </div>
           {locationState === "denied" ? <Button variant="outline" onClick={retryLocation}>Try again</Button> : null}
@@ -960,14 +960,14 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       ) : null}
 
       {showAlertsTip ? (
-        <div className="gt-setup gt-setup--soft">
+        <div className="gt-setup gt-setup--soft gt-setup--slim">
           <Bell className="size-5" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="gt-setup__title">Turn on notifications</div>
+            <div className="gt-setup__title">Get notified about new requests</div>
             <div className="gt-setup__text">
               {pushSupport === "install-needed" || pushSupport === "blocked"
                 ? PUSH_REASON_TEXT[pushSupport]
-                : "Get a notification for every new request, even when the app is closed or your phone is locked."}
+                : "Works even when the app is closed."}
             </div>
           </div>
           {pushSupport === "off" ? <Button variant="outline" onClick={enableNotifications}>Turn on</Button> : null}
@@ -1082,7 +1082,7 @@ export default function PickupMap({ vendorId, available = true, active = true, s
                   title={available ? "No new requests right now" : "You are offline"}
                   message={
                     available
-                      ? "When a customer near you books a pickup, it pops up here with a sound. Keep this page open."
+                      ? "New pickup requests appear here and ring."
                       : "Switch to Online at the top to start receiving pickup requests."
                   }
                 />

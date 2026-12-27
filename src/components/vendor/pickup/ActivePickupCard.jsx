@@ -14,36 +14,11 @@ import {
 } from "./pickupFields";
 import PhotoStrip, { getPhotos } from "./PhotoStrip";
 
-const STEPS = [
-  { key: "assigned", label: "Accepted" },
-  { key: "on_the_way", label: "On the way" },
-  { key: "completed", label: "Done" },
-];
-
 // What the vendor should do now, in plain words.
 const NEXT_STEP = {
-  assigned: "Next: call the customer to confirm, then tap “Start trip” when you leave.",
-  on_the_way: "Next: weigh the scrap with the customer, pay them, then tap “Complete pickup”.",
+  assigned: "Accepted. Next: call the customer to confirm, then tap “Start trip” when you leave.",
+  on_the_way: "On the way. Next: weigh the scrap with the customer, pay them, then tap “Complete pickup”.",
 };
-
-function Stepper({ status }) {
-  const current = Math.max(0, STEPS.findIndex((s) => s.key === status));
-  return (
-    <ol className="gt-steps" aria-label="Pickup progress">
-      {STEPS.map((step, index) => {
-        const state = index < current ? "done" : index === current ? "current" : "todo";
-        return (
-          <li key={step.key} className="gt-steps__item" data-state={state} aria-current={state === "current" ? "step" : undefined}>
-            <span className="gt-steps__dot" aria-hidden="true">
-              {state === "done" ? <CheckCircle2 className="size-3.5" /> : index + 1}
-            </span>
-            <span className="gt-steps__label">{step.label}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
 
 /**
  * One accepted pickup. The vendor sees the customer's name (or e-mail),
@@ -91,7 +66,6 @@ export default function ActivePickupCard({
         ) : null}
       </div>
 
-      <Stepper status={status} />
       {NEXT_STEP[status] ? <p className="gt-job__next">{NEXT_STEP[status]}</p> : null}
 
       <ul className="gt-job__rows">

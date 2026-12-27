@@ -4,19 +4,15 @@ import {
   BadgePercent,
   Bell,
   BookOpen,
-  CheckCircle2,
   Home,
-  Inbox,
   LogOut,
   Mail,
   Phone,
   Search,
   Store,
-  Truck,
   User,
   Volume2,
   VolumeX,
-  Wallet,
 } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -64,18 +60,6 @@ function greeting() {
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
-}
-
-function StatTile({ icon, label, value, tone = "default" }) {
-  return (
-    <div className="gt-stat" data-tone={tone}>
-      <span className="gt-stat__icon" aria-hidden="true">{icon}</span>
-      <div className="min-w-0">
-        <div className="gt-stat__value">{value}</div>
-        <div className="gt-stat__label">{label}</div>
-      </div>
-    </div>
-  );
 }
 
 function RatesView({ rates }) {
@@ -469,6 +453,15 @@ export function VendorDashboard() {
     if (activeTab === "orders") setBoardBadge(0);
   }, [activeTab]);
 
+  // The counts live on the tabs below, so the card only speaks up when something needs attention.
+  const heroNote = !online
+    ? "No internet. Requests will arrive when you are back online."
+    : !available
+      ? "You are offline. Turn on to get pickup requests."
+      : stats.pending
+        ? "New request waiting. Reply within 2 minutes."
+        : null;
+
   const showBadge = stats.pending > 0 && activeTab !== "home";
   const navigationItems = [
     {
@@ -531,7 +524,6 @@ export function VendorDashboard() {
   return (
     <RoleLayout
       role="vendor"
-      headerActions={headerActions}
       navItems={navigationItems}
       activeNav={activeTab}
       onNavigate={setActiveTab}
@@ -544,17 +536,9 @@ export function VendorDashboard() {
             <div className="gt-hero__text">
               <p className="gt-hero__hello">{greeting()}</p>
               <h2 className="gt-hero__name">{displayName}</h2>
-              <p className="gt-hero__sub" role="status" aria-live="polite">
-                {!online
-                  ? "No internet. Requests will arrive when you are back online."
-                  : !available
-                    ? "You are offline. Turn on to get pickup requests."
-                    : stats.pending
-                      ? "New request waiting. Reply within 2 minutes."
-                      : stats.active
-                        ? `${stats.active} pickup${stats.active > 1 ? "s" : ""} in progress.`
-                        : "You are online. New requests will ring."}
-              </p>
+              {heroNote ? (
+                <p className="gt-hero__sub" role="status" aria-live="polite">{heroNote}</p>
+              ) : null}
             </div>
             <button
               type="button"
@@ -570,21 +554,6 @@ export function VendorDashboard() {
               <i className="gt-online__track" aria-hidden="true"><i className="gt-online__knob" /></i>
             </button>
           </section>
-
-          <div className="gt-stats gt-stats--compact" role="list" aria-label="Today at a glance">
-            <div role="listitem">
-              <StatTile icon={<Inbox className="size-5" />} label="New requests" value={stats.pending} tone={stats.pending ? "warn" : "default"} />
-            </div>
-            <div role="listitem">
-              <StatTile icon={<Truck className="size-5" />} label="Active pickups" value={stats.active} tone={stats.active ? "brand" : "default"} />
-            </div>
-            <div role="listitem">
-              <StatTile icon={<CheckCircle2 className="size-5" />} label="Done today" value={stats.doneToday} />
-            </div>
-            <div role="listitem">
-              <StatTile icon={<Wallet className="size-5" />} label={balanceInfo(outstanding).label} value={balanceInfo(outstanding).amount} tone={balanceInfo(outstanding).tone} />
-            </div>
-          </div>
 
           {vendorId ? (
             <PickupMap

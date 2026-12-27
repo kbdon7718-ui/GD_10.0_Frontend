@@ -111,8 +111,21 @@ test("active and history lists come from the server", async () => {
   expect(screen.getByText("Ravi")).toBeInTheDocument();
   expect(screen.getByText("Cancelled")).toBeInTheDocument();
   expect(screen.getByText("Reason: Not at home")).toBeInTheDocument();
-  // Done-today counter on the home stats reflects the completed pickup.
-  expect(screen.getByText("Done today").previousSibling).toHaveTextContent("1");
+});
+test("home stays simple: no duplicate stat tiles, and the greeting only speaks up when needed", async () => {
+  renderPortal();
+  await screen.findByText("Ramesh Traders");
+  expect(screen.queryByText("New requests")).toBeNull();
+  expect(screen.queryByText("Active pickups")).toBeNull();
+  expect(screen.queryByText("Done today")).toBeNull();
+  expect(screen.queryByText(/New requests will ring/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+  expect(screen.getByRole("switch", { name: /Online/ })).toBeInTheDocument();
+});
+test("the greeting asks the vendor to go online when offline", async () => {
+  renderPortal();
+  fireEvent.click(await screen.findByRole("switch", { name: /Online/ }));
+  expect(await screen.findByText(/You are offline\. Turn on to get pickup requests\./)).toBeInTheDocument();
 });
 
 test("going offline stops showing requests and tells the server", async () => {
@@ -136,6 +149,7 @@ test("going offline stops showing requests and tells the server", async () => {
 
 test("balances say who owes whom and no vendor id is shown", async () => {
   renderPortal();
+  fireEvent.click(await screen.findByRole("button", { name: /Sales, payments and rates/ }));
   expect(await screen.findAllByText("Due to you")).not.toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Profile" }));
   expect(screen.queryByText(VENDOR)).toBeNull();

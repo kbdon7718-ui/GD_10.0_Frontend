@@ -6,6 +6,7 @@ import { ApplicationStatus } from "./components/Owner/ApplicationStatus";
 import { BrandMark } from "./components/BrandMark";
 import { AccountRecovery } from "./components/AccountRecovery";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
+import { BrandBridge } from "./brand/BrandContext";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./utils/authContext";
@@ -110,14 +111,16 @@ export default function App() {
     <AppErrorBoundary>
       <AppConfigProvider>
         <AuthProvider>
-          <TemporaryLocalPartnershipProvider>
-            <PageRefreshProvider>
-              <Suspense fallback={<SplashScreen />}>
-                <AppContent />
-              </Suspense>
-              <Toaster />
-            </PageRefreshProvider>
-          </TemporaryLocalPartnershipProvider>
+          <BrandBridge>
+            <TemporaryLocalPartnershipProvider>
+              <PageRefreshProvider>
+                <Suspense fallback={<SplashScreen />}>
+                  <AppContent />
+                </Suspense>
+                <Toaster />
+              </PageRefreshProvider>
+            </TemporaryLocalPartnershipProvider>
+          </BrandBridge>
         </AuthProvider>
       </AppConfigProvider>
     </AppErrorBoundary>

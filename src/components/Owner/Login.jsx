@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { AlertCircle, BookOpen, Eye, EyeOff, Loader2, Lock, LogIn, Mail, MapPin, Smartphone, UserPlus } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, IndianRupee, Loader2, Lock, LogIn, Mail, MapPin, Smartphone, UserPlus } from "lucide-react";
 import { VendorApplyForm, VendorApplyThanks } from "./VendorApplyForm";
 
 import { Button } from "../ui/button";
@@ -13,9 +13,9 @@ import { useAuth } from "../../utils/authContext";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const POINTS = [
-  { icon: BookOpen, text: "Stock, cash book, labour and payments in one ledger" },
-  { icon: MapPin, text: "Live pickup requests on a map for field vendors" },
-  { icon: Smartphone, text: "Works on any phone, tablet or computer" },
+  { icon: MapPin, text: "Live pickup requests on a map, nearest first" },
+  { icon: IndianRupee, text: "Know the price before you accept" },
+  { icon: Smartphone, text: "Add it to your home screen and get notified" },
 ];
 
 export function Login({ expectedRole = null, onSwitchMode }) {
@@ -62,9 +62,9 @@ export function Login({ expectedRole = null, onSwitchMode }) {
       <aside className="gt-split__brand">
         <BrandMark size="md" />
         <div className="gt-split__pitch">
-          <h2 className="gt-split__title">Scrap business management, in one place.</h2>
+          <h2 className="gt-split__title">Pickup requests from customers near you.</h2>
           <p className="gt-split__lead">
-            Track stock, payments and pickups for your godown, collectors and vendors.
+            Accept orders, collect scrap and keep track of your payments, all in one app.
           </p>
           <ul className="gt-split__points">
             {POINTS.map(({ icon: Icon, text }) => (
@@ -75,7 +75,6 @@ export function Login({ expectedRole = null, onSwitchMode }) {
             ))}
           </ul>
         </div>
-        <p className="gt-split__foot">Powered by ScrapCo</p>
       </aside>
 
       <main className="gt-split__form">

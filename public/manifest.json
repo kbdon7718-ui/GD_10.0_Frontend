@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "short_name": "GTC",
-  "name": "GTC - Scrap Business Management",
-  "description": "Pickup requests, orders and accounts for ScrapCo partners.",
+  "short_name": "ScrapCo",
+  "name": "ScrapCo Partner",
+  "description": "Pickup requests, orders and payments for ScrapCo partners.",
   "icons": [
     { "src": "/icons/icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
     { "src": "/icons/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
@@ -12,6 +12,6 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#4338ca",
-  "background_color": "#0b1020"
+  "theme_color": "#15803d",
+  "background_color": "#f6f9fb"
 }

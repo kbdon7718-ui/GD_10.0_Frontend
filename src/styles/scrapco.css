@@ -1,0 +1,247 @@
+/* =============================================================================
+ * ScrapCo brand layer
+ * -----------------------------------------------------------------------------
+ * Applies to vendors, applicants, the administrator and the sign-in page, i.e.
+ * whenever <html data-brand="scrapco"> (set by src/brand/BrandContext.jsx). The
+ * godown owner/manager screens (data-brand="gtc") keep gtc.css as it is.
+ *
+ * Design rules for this layer
+ *  - Colour comes from the ScrapCo logo: a green and a sky blue on warm-white.
+ *  - Content sits on the page, not in boxes. Lists are rows separated by hairlines;
+ *    only the one thing that needs attention (a pickup, a post) gets a surface.
+ *  - One typeface for reading (Inter), one for headings and numbers (Plus Jakarta Sans).
+ *  - Big touch targets and strong contrast: vendors work outdoors on cheap phones.
+ * ========================================================================== */
+
+html[data-brand="scrapco"] {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Plus Jakarta Sans Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --background: #f5f8f6;
+  --foreground: #0f1f17;
+  --card: #ffffff;
+  --card-foreground: #0f1f17;
+  --popover: #ffffff;
+  --popover-foreground: #0f1f17;
+  --muted: #edf2ef;
+  --muted-foreground: #566a5f;
+  --border: rgb(15 40 28 / 0.11);
+  --primary: #15803d;
+  --primary-foreground: #ffffff;
+  --ring: #16a34a;
+  --accent: #e9f3ec;
+  --accent-foreground: #0f3d22;
+  --secondary: #e1f0fa;
+  --secondary-foreground: #0b4a75;
+  --info-surface: #e1f0fa;
+  --info-surface-foreground: #0b4a75;
+
+  --gt-radius: 0.75rem;
+  --gt-radius-lg: 1rem;
+  --gt-shadow-sm: 0 1px 2px rgb(15 40 28 / 0.06);
+  --gt-shadow: 0 6px 18px -8px rgb(15 40 28 / 0.2);
+  --gt-shadow-lg: 0 14px 34px -14px rgb(15 40 28 / 0.28);
+  --gt-glass: var(--card);
+  --gt-ring-track: rgb(15 40 28 / 0.1);
+}
+
+html[data-brand="scrapco"].dark {
+  --background: #0b120f;
+  --foreground: #e9f1ec;
+  --card: #121b17;
+  --card-foreground: #e9f1ec;
+  --popover: #121b17;
+  --popover-foreground: #e9f1ec;
+  --muted: #18231e;
+  --muted-foreground: #93a79b;
+  --border: rgb(160 200 178 / 0.16);
+  --primary: #4ade80;
+  --primary-foreground: #052e16;
+  --ring: #4ade80;
+  --accent: #18231e;
+  --accent-foreground: #e9f1ec;
+  --secondary: #10283a;
+  --secondary-foreground: #bae6fd;
+  --info-surface: #10283a;
+  --info-surface-foreground: #bae6fd;
+  --gt-shadow-sm: none;
+  --gt-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.6);
+  --gt-shadow-lg: 0 16px 40px -14px rgb(0 0 0 / 0.7);
+  --gt-ring-track: rgb(160 200 178 / 0.22);
+}
+
+html[data-brand="scrapco"] body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Headings and numbers ------------------------------------------------------- */
+html[data-brand="scrapco"] :is(h1, h2, h3, .gt-hero__name, .gt-panel__title, .gt-feed__title, .gt-feed__amount, .gt-login__title, .gt-split__title, .gt-splash__title, .gt-balance strong, .gt-rate__price, .gt-entry__nums strong) {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+html[data-brand="scrapco"] :is(.gt-hero__name, .gt-panel__title, .gt-feed__title, .gt-login__title, .gt-split__title, .gt-splash__title) {
+  font-weight: 700;
+}
+
+/* Brand mark ------------------------------------------------------------------ */
+.gt-brand__logo { flex: none; display: block; width: 2rem; height: 2rem; object-fit: contain; border-radius: 0.5rem; }
+.gt-brand[data-brand="gtc"] .gt-brand__logo { border-radius: 999px; }
+.gt-brand--sm .gt-brand__logo { width: 1.875rem; height: 1.875rem; }
+.gt-brand--md .gt-brand__logo { width: 2.25rem; height: 2.25rem; }
+.gt-brand--lg .gt-brand__logo { width: 4rem; height: 4rem; border-radius: 1rem; }
+.gt-brand[data-brand="gtc"] .gt-brand__text { letter-spacing: 0.02em; }
+html[data-brand="scrapco"] .gt-brand { gap: 0.5rem; }
+html[data-brand="scrapco"] .gt-brand__text { font-family: var(--font-display); font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.02em; }
+html[data-brand="scrapco"] .gt-brand--lg .gt-brand__text { font-size: 1.875rem; }
+
+/* Header ------------------------------------------------------------------------ */
+html[data-brand="scrapco"] .gt-header {
+  background: var(--card) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-bottom: 1px solid var(--border);
+}
+html[data-brand="scrapco"] .gt-header .app-header__inner { min-height: 2.75rem; }
+
+/* Bottom bar: a plain docked tab bar, not a floating pill ------------------------ */
+html[data-brand="scrapco"] .role-layout__navigation--bottom {
+  position: fixed;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  transform: none;
+  padding: 0 0 env(safe-area-inset-bottom);
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-brand="scrapco"] .role-layout__navigation--bottom .role-layout__navigation-inner { max-width: 36rem; margin-inline: auto; min-height: 3.5rem; }
+html[data-brand="scrapco"] .role-layout__navigation--bottom .role-layout__navigation-button {
+  position: relative;
+  min-height: 3.5rem;
+  gap: 0.125rem;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+html[data-brand="scrapco"] .role-layout__navigation--bottom .role-layout__navigation-button:hover { background: transparent; color: var(--foreground); }
+html[data-brand="scrapco"] .role-layout__navigation--bottom .role-layout__navigation-button[data-active="true"] { background: transparent; color: var(--primary); font-weight: 700; }
+html[data-brand="scrapco"] .role-layout__navigation--bottom .role-layout__navigation-button[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 28%;
+  right: 28%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--primary);
+}
+html[data-brand="scrapco"] .role-layout__navigation--bottom .role-layout__navigation-label { font-size: 0.6875rem; }
+html[data-brand="scrapco"] .role-layout__content--bottom-nav { padding-bottom: calc(3.5rem + 1rem + env(safe-area-inset-bottom)); }
+html[data-brand="scrapco"] .gt-nav-dot { background: #f59e0b; border-color: var(--card); }
+
+/* Greeting and tips --------------------------------------------------------------- */
+html[data-brand="scrapco"] .gt-setup { border-radius: var(--gt-radius); }
+html[data-brand="scrapco"] .gt-setup--soft { background: var(--secondary); color: var(--secondary-foreground); border-color: transparent; }
+html[data-brand="scrapco"] .gt-setup--soft > svg { color: var(--secondary-foreground); }
+
+/* Tabs: text with an underline instead of a boxed switch --------------------------- */
+html[data-brand="scrapco"] .gt-seg { gap: 0; padding: 0; border-radius: 0; background: none; border-bottom: 1px solid var(--border); }
+html[data-brand="scrapco"] .gt-seg button {
+  position: relative;
+  margin-bottom: -1px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+html[data-brand="scrapco"] .gt-seg button[aria-pressed="true"] { background: none; box-shadow: none; color: var(--foreground); border-bottom-color: var(--primary); }
+
+/* The one thing that needs attention keeps a surface; everything else is flat ------- */
+html[data-brand="scrapco"] :is(.gt-job, .gt-offer-row) {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--gt-radius-lg);
+  box-shadow: var(--gt-shadow-sm);
+  padding: 1rem;
+}
+html[data-brand="scrapco"] .gt-offer-row { border-color: color-mix(in srgb, #f59e0b 50%, transparent); background: color-mix(in srgb, #f59e0b 7%, var(--card)); }
+html[data-brand="scrapco"] .gt-job[data-selected="true"] { border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); box-shadow: var(--gt-shadow-sm); }
+html[data-brand="scrapco"] :is(.gt-history, .gt-nearby) {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0.875rem 0;
+}
+html[data-brand="scrapco"] .gt-seg__count { background: var(--primary); color: var(--primary-foreground); }
+
+/* Account, rates and profile: sections on the page, rows with hairlines -------------- */
+html[data-brand="scrapco"] .gt-panel { background: none; border: 0; box-shadow: none; border-radius: 0; padding: 0; }
+html[data-brand="scrapco"] .gt-balance { background: none; padding: 0; }
+html[data-brand="scrapco"] .gt-balance strong { font-size: 1.5rem; font-weight: 700; }
+html[data-brand="scrapco"] .gt-balance[data-tone="success"] strong { color: var(--primary); }
+
+html[data-brand="scrapco"] .gt-ledger { gap: 0; }
+html[data-brand="scrapco"] .gt-entry {
+  gap: 0.25rem;
+  padding: 0.875rem 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+html[data-brand="scrapco"] .gt-entry__nums { display: flex; justify-content: space-between; gap: 1rem; }
+html[data-brand="scrapco"] .gt-entry__nums strong { font-size: 1rem; font-weight: 600; }
+html[data-brand="scrapco"] .gt-entry[data-kind="payment"] .gt-entry__nums > div:first-child strong { color: var(--primary); }
+
+html[data-brand="scrapco"] .gt-rates { gap: 0; grid-template-columns: minmax(0, 1fr); }
+html[data-brand="scrapco"] .gt-rate { background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 0.875rem 0; }
+html[data-brand="scrapco"] .gt-rate__price { font-weight: 700; color: var(--foreground); }
+
+html[data-brand="scrapco"] .gt-profile__list { border: 0; border-radius: 0; }
+html[data-brand="scrapco"] .gt-profile__row { padding: 0.8125rem 0; border-bottom: 1px solid var(--border); }
+html[data-brand="scrapco"] .gt-profile__row + .gt-profile__row { border-top: 0; }
+html[data-brand="scrapco"] .gt-avatar { background: var(--primary); color: var(--primary-foreground); }
+html[data-brand="scrapco"] .gt-settings { gap: 1rem; padding: 0; border: 0; border-radius: 0; }
+html[data-brand="scrapco"] .gt-settings__icon { width: auto; height: auto; background: none; color: var(--muted-foreground); }
+
+/* Orders feed ------------------------------------------------------------------------- */
+html[data-brand="scrapco"] .gt-feed__title { font-size: 1.375rem; }
+html[data-brand="scrapco"] .gt-feed__amount { font-weight: 700; }
+html[data-brand="scrapco"] .gt-filterbtn { background: var(--card); }
+
+/* Buttons ------------------------------------------------------------------------------- */
+html[data-brand="scrapco"] .gt-btn-hero { background: var(--primary) !important; color: var(--primary-foreground) !important; box-shadow: none; }
+html[data-brand="scrapco"] .gt-btn-success { box-shadow: none; }
+html[data-brand="scrapco"] .gt-link { color: var(--muted-foreground); }
+
+/* Sign-in page ---------------------------------------------------------------------------- */
+html[data-brand="scrapco"] .gt-split__brand {
+  background: linear-gradient(160deg, #e6f5ec 0%, #e2f0fa 100%);
+  color: var(--foreground);
+}
+html[data-brand="scrapco"].dark .gt-split__brand { background: linear-gradient(160deg, #0f2a1d 0%, #0d2233 100%); }
+html[data-brand="scrapco"] .gt-split__brand::before,
+html[data-brand="scrapco"] .gt-split__brand::after { display: none; }
+html[data-brand="scrapco"] .gt-split__brand .gt-brand__text { color: var(--foreground); }
+html[data-brand="scrapco"] .gt-split__title { color: var(--foreground); font-size: clamp(1.5rem, 4vw, 2.25rem); }
+html[data-brand="scrapco"] .gt-split__lead { color: var(--muted-foreground); }
+html[data-brand="scrapco"] .gt-split__points li { color: var(--foreground); }
+html[data-brand="scrapco"] .gt-split__points svg { background: var(--card); color: var(--primary); box-shadow: inset 0 0 0 1px var(--border); }
+html[data-brand="scrapco"] .gt-login__title { font-size: 1.625rem; }
+
+/* Filter sheet: title on the left, close button on the right. */
+html[data-brand="scrapco"] .gt-sheet [data-slot="dialog-header"] { text-align: left; padding-right: 2.5rem; }

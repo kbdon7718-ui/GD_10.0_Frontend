@@ -126,7 +126,7 @@ export async function sendTestPush() {
 }
 
 export const PUSH_REASON_TEXT = {
-  'install-needed': 'On iPhone, notifications only work from the Home Screen app. Open GTC from its Home Screen icon, then try again.',
+  'install-needed': 'On iPhone, notifications only work from the Home Screen app. Open this app from its Home Screen icon, then try again.',
   'no-service-worker': 'This browser cannot show notifications.',
   'no-push-manager': 'This browser cannot show notifications.',
   unsupported: 'This browser cannot show notifications.',

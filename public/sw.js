@@ -1,4 +1,8 @@
 /* Web Push Service Worker */
+// Take control right away so a new version (and push handling) is active
+// without waiting for every tab to close.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (event) => {
   let payload = {};
@@ -11,30 +15,30 @@ self.addEventListener('push', (event) => {
       payload = { title: 'Notification', body: '' };
     }
   }
-
-  const title = payload.title || 'New pickup offer';
+  const title = payload.title || 'New pickup request';
   const options = {
     body: payload.body || '',
-    icon: '/logo192.png',
-    badge: '/favicon.ico',
-    // Long buzz so a vendor notices a new request with the phone in a pocket.
-    vibrate: [250, 100, 250, 100, 400],
-    renotify: true,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
     data: {
       url: payload.url || '/',
       ...(payload.data || {}),
     },
     requireInteraction: true,
-    tag: payload.tag || 'scrapco-pickup-offer',
+    // Vibrate pattern for Android; iOS ignores it.
+    vibrate: [250, 100, 250, 100, 400],
+    // Same tag replaces the previous notification instead of piling up; renotify
+    // still makes the phone sound again.
+    tag: payload.tag || payload.data?.tag || 'scrapco-pickup-offer',
+    renotify: true,
   };
-
+  // Every push must end in a visible notification (iPhones revoke permission otherwise).
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = event.notification?.data?.url || '/';
-
   event.waitUntil(
     (async () => {
       const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

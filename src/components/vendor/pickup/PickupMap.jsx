@@ -29,7 +29,7 @@ import {
   rejectVendorOffer,
   sendVendorLiveLocation,
 } from "../../../api/vendor";
-import { ensurePushSubscription } from "../../../utils/pushNotifications";
+import { PUSH_REASON_TEXT, ensurePushSubscription, getPushSupport } from "../../../utils/pushNotifications";
 import { notify, startRinging, stopRinging } from "../../../utils/vendorAlerts";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
@@ -180,9 +180,11 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   // The map ignores scrolling and dragging until the vendor taps it, so the
   // page scrolls normally on phones and with a mouse wheel.
   const [mapUnlocked, setMapUnlocked] = useState(false);
+  // The "turn on notifications" tip can be hidden, but returns after a day while they are still off.
   const [alertsTipDismissed, setAlertsTipDismissed] = useState(() => {
     try {
-      return window.localStorage.getItem(ALERTS_TIP_KEY) === "1";
+      const at = Number(window.localStorage.getItem(ALERTS_TIP_KEY));
+      return Number.isFinite(at) && at > 0 && Date.now() - at < 24 * 3600 * 1000;
     } catch (_e) {
       return false;
     }
@@ -895,9 +897,9 @@ export default function PickupMap({ vendorId, available = true, active = true, s
       const res = await ensurePushSubscription({ vendorId });
       if (res?.enabled) {
         setPushEnabled(true);
-        toast.success("Alerts are on. You will be notified about new requests.");
+        toast.success("Notifications are on. You will be told about every new request.");
       } else {
-        toast.error("Alerts are blocked. Allow notifications for this site in your browser settings.");
+        toast.error(PUSH_REASON_TEXT[res?.reason] || "Could not turn on notifications. Please try again.");
       }
     } catch (e) {
       toast.error(`Could not turn on alerts: ${e?.message || "Unknown error"}`);
@@ -917,11 +919,12 @@ export default function PickupMap({ vendorId, available = true, active = true, s
 
   // --- render ----------------------------------------------------------------
   const dialogAreaLabel = dialogOffer ? areaLabels[getRequestId(dialogOffer)] : "";
-  const showAlertsTip = live && !pushEnabled && notificationsSupported() && !alertsTipDismissed;
+  const pushSupport = getPushSupport();
+  const showAlertsTip = live && !pushEnabled && pushSupport !== "unsupported" && pushSupport !== "on" && !alertsTipDismissed;
   const dismissAlertsTip = () => {
     setAlertsTipDismissed(true);
     try {
-      window.localStorage.setItem(ALERTS_TIP_KEY, "1");
+      window.localStorage.setItem(ALERTS_TIP_KEY, String(Date.now()));
     } catch (_e) {}
   };
 
@@ -960,10 +963,14 @@ export default function PickupMap({ vendorId, available = true, active = true, s
         <div className="gt-setup gt-setup--soft">
           <Bell className="size-5" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="gt-setup__title">Turn on alerts</div>
-            <div className="gt-setup__text">Get a notification for each new request, even when this tab is in the background.</div>
+            <div className="gt-setup__title">Turn on notifications</div>
+            <div className="gt-setup__text">
+              {pushSupport === "install-needed" || pushSupport === "blocked"
+                ? PUSH_REASON_TEXT[pushSupport]
+                : "Get a notification for every new request, even when the app is closed or your phone is locked."}
+            </div>
           </div>
-          <Button variant="outline" onClick={enableNotifications}>Turn on</Button>
+          {pushSupport === "off" ? <Button variant="outline" onClick={enableNotifications}>Turn on</Button> : null}
           <button type="button" className="gt-setup__close" onClick={dismissAlertsTip} aria-label="Hide this tip">
             <X className="size-4" aria-hidden="true" />
           </button>

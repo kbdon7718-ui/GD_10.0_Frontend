@@ -70,5 +70,11 @@ export async function getVendorPushPublicKey(options) {
 }
 export const subscribeVendorPush = (payload, options) =>
   postData("/api/vendor/push/subscribe", payload, options);
+/** How many of this vendor's devices the server can push to. */
+export async function getVendorPushStatus(options) {
+  return getData("/api/vendor/push/status", undefined, options);
+}
+/** Sends a test notification to this vendor's own devices. */
+export const sendVendorTestPush = (options) => postData("/api/vendor/push/test", {}, options);
 
 export const getVendorOfferReceiverUrl = () => buildUrl(getApiBaseUrl(), "/api/offer");

@@ -730,3 +730,5 @@ fieldset.gt-field { border: 0; margin: 0; padding: 0; min-width: 0; }
 /* The global touch-target rule must not stretch these small controls. */
 .gt-settings .gt-switch, .gt-hero .gt-online .gt-online__track { min-height: 0; min-width: 0; box-sizing: border-box; }
 .gt-settings .gt-switch { width: 2.75rem; height: 1.625rem; flex: 0 0 2.75rem; border-radius: 999px; }
+.gt-settings__buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.gt-settings__row > .gt-muted { overflow-wrap: anywhere; }

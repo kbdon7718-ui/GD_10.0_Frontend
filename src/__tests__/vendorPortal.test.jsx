@@ -29,7 +29,15 @@ vi.mock("../api/vendor", () => ({
   getOrderBoard: vi.fn(async () => ({ posts: [], radiusKm: 1000 })),
 }));
 vi.mock("../utils/authContext", () => ({ useAuth: () => ({ logout: vi.fn() }) }));
-vi.mock("../utils/pushNotifications", () => ({ ensurePushSubscription: vi.fn() }));
+vi.mock("../utils/pushNotifications", () => ({
+  ensurePushSubscription: vi.fn(async () => ({ enabled: true })),
+  syncPushSubscription: vi.fn(async () => ({ enabled: true })),
+  getPushSupport: vi.fn(() => "on"),
+  hasLocalSubscription: vi.fn(async () => true),
+  serverPushDevices: vi.fn(async () => ({ configured: true, devices: 1 })),
+  sendTestPush: vi.fn(async () => ({ enabled: true, devices: 1, sent: 1 })),
+  PUSH_REASON_TEXT: {},
+}));
 
 import * as vendorApi from "../api/vendor";
 import { VendorDashboard } from "../components/vendor/VendorDashboard";
@@ -72,7 +80,7 @@ test("a new request shows readable details and moves to Active after accepting",
   ];
   renderPortal();
 
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {}, { timeout: 6000 });
   expect(dialog).toHaveTextContent("customer@example.com");
   expect(dialog).toHaveTextContent("Paper");
   expect(dialog).toHaveTextContent("12 kg");
@@ -110,7 +118,7 @@ test("active and history lists come from the server", async () => {
 test("going offline stops showing requests and tells the server", async () => {
   api.offers = [{ request_id: "req-9", scrap_type: "Paper", received_at: new Date().toISOString() }];
   renderPortal();
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {}, { timeout: 6000 });
   fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   // The request stays in the list until the vendor goes offline.

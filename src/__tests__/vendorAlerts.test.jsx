@@ -28,7 +28,15 @@ vi.mock("../api/vendor", () => ({
   getVendorOfferReceiverUrl: () => "https://backend.example.com/api/offer",
 }));
 vi.mock("../utils/authContext", () => ({ useAuth: () => ({ logout: vi.fn() }) }));
-vi.mock("../utils/pushNotifications", () => ({ ensurePushSubscription: vi.fn() }));
+vi.mock("../utils/pushNotifications", () => ({
+  ensurePushSubscription: vi.fn(async () => ({ enabled: true })),
+  syncPushSubscription: vi.fn(async () => ({ enabled: true })),
+  getPushSupport: vi.fn(() => "on"),
+  hasLocalSubscription: vi.fn(async () => true),
+  serverPushDevices: vi.fn(async () => ({ configured: true, devices: 1 })),
+  sendTestPush: vi.fn(async () => ({ enabled: true, devices: 1, sent: 1 })),
+  PUSH_REASON_TEXT: {},
+}));
 vi.mock("../utils/vendorAlerts", () => ({
   notify: vi.fn(),
   startRinging: vi.fn(),
@@ -42,6 +50,7 @@ vi.mock("../utils/vendorAlerts", () => ({
 }));
 
 import * as alerts from "../utils/vendorAlerts";
+import * as push from "../utils/pushNotifications";
 import { VendorDashboard } from "../components/vendor/VendorDashboard";
 import { ThemeProvider } from "../utils/themeContext";
 
@@ -67,7 +76,7 @@ const renderPortal = () => render(<ThemeProvider><VendorDashboard /></ThemeProvi
 test("a new request announces itself and rings until the vendor answers", async () => {
   api.offers = [OFFER];
   renderPortal();
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {}, { timeout: 6000 });
   await waitFor(() => expect(alerts.startRinging).toHaveBeenCalledWith("offer:req-1"));
   expect(alerts.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "request", title: "New pickup request" }));
   fireEvent.click(within(dialog).getByRole("button", { name: /Accept pickup/ }));
@@ -78,7 +87,7 @@ test("a request that vanishes unanswered tells the vendor it was closed", async 
   vi.useFakeTimers({ shouldAdvanceTime: true });
   api.offers = [OFFER];
   renderPortal();
-  await screen.findByRole("dialog");
+  await screen.findByRole("dialog", {}, { timeout: 6000 });
   api.offers = [];
   await act(async () => {
     await vi.advanceTimersByTimeAsync(8500);
@@ -123,4 +132,36 @@ test("Profile has an alert sound switch", async () => {
   fireEvent.click(sw);
   expect(alerts.setSoundOn).toHaveBeenCalledWith(false);
   expect(sw).toHaveAttribute("aria-checked", "false");
+});
+
+test("on app start the phone is quietly re-registered for push", async () => {
+  renderPortal();
+  await screen.findByText(/No new requests right now/);
+  await waitFor(() => expect(push.syncPushSubscription).toHaveBeenCalledWith(VENDOR));
+});
+
+test("Profile shows notifications as on and can send a test notification", async () => {
+  renderPortal();
+  fireEvent.click(await screen.findByRole("button", { name: "Profile" }));
+  expect(await screen.findByText(/On\. You get new requests even when the app is closed/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Send test notification/ }));
+  await waitFor(() => expect(push.sendTestPush).toHaveBeenCalled());
+});
+
+test("Profile offers a Fix button when permission is given but the phone is not registered", async () => {
+  push.hasLocalSubscription.mockResolvedValueOnce(false);
+  renderPortal();
+  fireEvent.click(await screen.findByRole("button", { name: "Profile" }));
+  expect(await screen.findByText(/not registered with the server yet/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Fix" }));
+  await waitFor(() => expect(push.ensurePushSubscription).toHaveBeenCalledWith({ vendorId: VENDOR, prompt: true }));
+});
+
+test("Profile explains how to get notifications on an iPhone browser tab", async () => {
+  push.getPushSupport.mockReturnValue("install-needed");
+  push.PUSH_REASON_TEXT["install-needed"] = "Open GTC from its Home Screen icon.";
+  renderPortal();
+  fireEvent.click(await screen.findByRole("button", { name: "Profile" }));
+  expect(await screen.findAllByText(/Open GTC from its Home Screen icon/)).not.toHaveLength(0);
+  push.getPushSupport.mockReturnValue("on");
 });

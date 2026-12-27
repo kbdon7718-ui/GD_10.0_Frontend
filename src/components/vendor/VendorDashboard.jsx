@@ -27,7 +27,16 @@ import { LoadingState } from "../ui/loading-state";
 import { CollectionPagination, usePaginatedItems } from "../ui/collection-pagination";
 import { RoleLayout } from "../RoleLayout";
 import { getOrderBoard, getVendorDashboardData, setVendorAvailability } from "../../api/vendor";
-import { isSoundOn, notificationPermission, notify, playTune, primeAlerts, setSoundOn } from "../../utils/vendorAlerts";
+import { isSoundOn, notify, playTune, primeAlerts, setSoundOn } from "../../utils/vendorAlerts";
+import {
+  PUSH_REASON_TEXT,
+  ensurePushSubscription,
+  getPushSupport,
+  hasLocalSubscription,
+  sendTestPush,
+  serverPushDevices,
+  syncPushSubscription,
+} from "../../utils/pushNotifications";
 import { useNetworkStatus } from "./pickup/hooks/useNetworkStatus";
 import { useAuth } from "../../utils/authContext";
 import { useApiResource } from "../../utils/useApiResource";
@@ -194,25 +203,73 @@ function AccountView({ ledger, outstanding, rates }) {
   );
 }
 
-function AlertSettings() {
+function AlertSettings({ vendorId }) {
   const [sound, setSound] = useState(isSoundOn);
-  const [permission, setPermission] = useState(notificationPermission);
+  const [support, setSupport] = useState(getPushSupport);
+  const [registered, setRegistered] = useState(null); // null = checking
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    const next = getPushSupport();
+    setSupport(next);
+    if (next !== "on") return setRegistered(false);
+    const [local, server] = await Promise.all([hasLocalSubscription(), serverPushDevices()]);
+    // Registered = this phone holds a subscription and the server knows a device for this vendor.
+    setRegistered(local && (server.devices == null || server.devices > 0));
+  }, []);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
   const toggleSound = () => {
     const next = !sound;
     setSoundOn(next);
     setSound(next);
     if (next) playTune("request", { force: true });
   };
-  const askPermission = async () => {
+
+  const turnOn = async () => {
+    if (busy) return;
+    setBusy(true);
     try {
-      const result = await window.Notification.requestPermission();
-      setPermission(result);
-      if (result === "granted") toast.success("Notifications are on.");
-      else toast.error("Notifications are blocked. Allow them for this site in your browser settings.");
-    } catch (_e) {
-      toast.error("This browser cannot show notifications.");
+      const res = await ensurePushSubscription({ vendorId, prompt: true });
+      if (res.enabled) toast.success("Notifications are on for this phone.");
+      else toast.error(PUSH_REASON_TEXT[res.reason] || "Could not turn on notifications. Please try again.");
+    } catch (e) {
+      toast.error(`Could not turn on notifications: ${e?.message || "Please try again"}`);
+    } finally {
+      setBusy(false);
+      refresh();
     }
   };
+
+  const sendTest = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await sendTestPush();
+      if (!r?.enabled) toast.error("Notifications are not set up on the server yet.");
+      else if (!r.devices) toast.error("This phone is not registered yet. Tap “Fix” first.");
+      else if (r.sent) toast.success("Test sent. It should appear within a few seconds.");
+      else toast.error("The notification could not be delivered. Tap “Fix” and try again.");
+    } catch (e) {
+      toast.error(`Could not send the test: ${e?.message || "Please try again"}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const status =
+    support === "on"
+      ? registered === null
+        ? { text: "Checking…" }
+        : registered
+          ? { text: "On. You get new requests even when the app is closed.", ok: true }
+          : { text: "Allowed, but this phone is not registered with the server yet.", fix: true }
+      : support === "off"
+        ? { text: "Not turned on. Turn on to get new requests even when the app is closed.", action: "Turn on" }
+        : { text: PUSH_REASON_TEXT[support] || "Notifications are not available here." };
+
   return (
     <div className="gt-settings" aria-label="Alerts">
       <div className="gt-settings__row">
@@ -229,28 +286,29 @@ function AlertSettings() {
         <span className="gt-settings__icon" aria-hidden="true"><Bell className="size-4" /></span>
         <div className="min-w-0 flex-1">
           <div className="gt-settings__title">Phone notifications</div>
-          <div className="gt-muted">
-            {permission === "granted"
-              ? "On. You are notified even when the app is in the background."
-              : permission === "denied"
-                ? "Blocked. Allow notifications for this site in your browser settings."
-                : permission === "unsupported"
-                  ? "This browser cannot show notifications."
-                  : "Get notified when the app is in the background."}
-          </div>
+          <div className="gt-muted" role="status">{status.text}</div>
         </div>
-        {permission === "default" ? (
-          <Button variant="outline" size="sm" onClick={askPermission}>Turn on</Button>
+        {status.action || status.fix ? (
+          <Button variant="outline" size="sm" onClick={turnOn} disabled={busy}>
+            {busy ? "Please wait…" : status.fix ? "Fix" : status.action}
+          </Button>
         ) : null}
       </div>
-      <Button variant="outline" size="sm" className="self-start" onClick={() => playTune("request", { force: true })}>
-        <Volume2 aria-hidden="true" /> Play test sound
-      </Button>
+      <div className="gt-settings__buttons">
+        <Button variant="outline" size="sm" onClick={() => playTune("request", { force: true })}>
+          <Volume2 aria-hidden="true" /> Test sound
+        </Button>
+        {status.ok ? (
+          <Button variant="outline" size="sm" onClick={sendTest} disabled={busy}>
+            <Bell aria-hidden="true" /> Send test notification
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-function ProfileView({ vendor, vendorProfile, onLogout }) {
+function ProfileView({ vendor, vendorProfile, vendorId, onLogout }) {
   const name = vendor.vendor_name || vendorProfile?.email || "Vendor";
   const rows = [
     { icon: <User className="size-4" />, label: "Type", value: vendor.vendor_type },
@@ -275,7 +333,7 @@ function ProfileView({ vendor, vendorProfile, onLogout }) {
           </div>
         ))}
       </dl>
-      <AlertSettings />
+      <AlertSettings vendorId={vendorId} />
       <Button variant="outline" className="gt-btn-lg gt-btn-danger-outline" onClick={onLogout}>
         <LogOut aria-hidden="true" /> Log out
       </Button>
@@ -335,6 +393,16 @@ export function VendorDashboard() {
       setAvailabilityPending(false);
     }
   };
+
+  // Keep phone notifications working: if the phone already allowed them, quietly
+  // re-register with the server every time the app opens (the server may have lost
+  // the registration, or the phone may have renewed it).
+  const pushSyncedRef = useRef(null);
+  useEffect(() => {
+    if (!vendorId || pushSyncedRef.current === vendorId) return;
+    pushSyncedRef.current = vendorId;
+    syncPushSubscription(vendorId);
+  }, [vendorId]);
 
   // Tell the dispatcher the saved choice when the app opens, so a vendor who
   // went offline yesterday is not offered pickups today until they go online.
@@ -542,7 +610,7 @@ export function VendorDashboard() {
         ) : null}
         {activeTab === "account" ? <AccountView ledger={ledger} outstanding={outstanding} rates={rates} /> : null}
         {activeTab === "profile" ? (
-          <ProfileView vendor={vendor} vendorProfile={vendorProfile} onLogout={logout} />
+          <ProfileView vendor={vendor} vendorProfile={vendorProfile} vendorId={vendorId} onLogout={logout} />
         ) : null}
       </div>
     </RoleLayout>

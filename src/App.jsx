@@ -4,6 +4,8 @@ import { Toaster } from "./components/ui/sonner";
 import { Login } from "./components/Owner/Login";
 import { ApplicationStatus } from "./components/Owner/ApplicationStatus";
 import { BrandMark } from "./components/BrandMark";
+import { AccountRecovery } from "./components/AccountRecovery";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./utils/authContext";
@@ -64,6 +66,9 @@ function AppContent() {
       />
     );
   }
+  // Signed in, but the account details could not be read yet (for example no internet
+  // right after the phone woke up). Never show a blank page: keep retrying and say so.
+  if (!role) return <AccountRecovery />;
   if (role === "applicant") return <ApplicationStatus />;
   if (role === "vendor") return <VendorDashboard />;
   if (role === "admin") return <AdminDashboard />;
@@ -96,22 +101,25 @@ function AppContent() {
     );
   }
 
-  return null;
+  // A role this app does not know: say so instead of showing a blank page.
+  return <AccountRecovery />;
 }
 
 export default function App() {
   return (
-    <AppConfigProvider>
-      <AuthProvider>
-        <TemporaryLocalPartnershipProvider>
-          <PageRefreshProvider>
-            <Suspense fallback={null}>
-              <AppContent />
-            </Suspense>
-            <Toaster />
-          </PageRefreshProvider>
-        </TemporaryLocalPartnershipProvider>
-      </AuthProvider>
-    </AppConfigProvider>
+    <AppErrorBoundary>
+      <AppConfigProvider>
+        <AuthProvider>
+          <TemporaryLocalPartnershipProvider>
+            <PageRefreshProvider>
+              <Suspense fallback={<SplashScreen />}>
+                <AppContent />
+              </Suspense>
+              <Toaster />
+            </PageRefreshProvider>
+          </TemporaryLocalPartnershipProvider>
+        </AuthProvider>
+      </AppConfigProvider>
+    </AppErrorBoundary>
   );
 }

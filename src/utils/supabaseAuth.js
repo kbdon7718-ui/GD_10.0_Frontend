@@ -107,8 +107,14 @@ export async function getCurrentSession() {
 }
 
 export async function getCurrentRoleFromProfile() {
-  const { data } = await supabase.auth.getUser();
-  const userId = data?.user?.id;
+  // The stored session already knows the user id, so no network call is needed for it.
+  // (getUser() asks the server, which fails right after the phone wakes up.)
+  const { data: stored } = await supabase.auth.getSession();
+  let userId = stored?.session?.user?.id;
+  if (!userId) {
+    const { data } = await supabase.auth.getUser();
+    userId = data?.user?.id;
+  }
   if (!userId) return null;
   return await getProfileRole(userId);
 }

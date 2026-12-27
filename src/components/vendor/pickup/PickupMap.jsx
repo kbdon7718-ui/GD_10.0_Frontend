@@ -31,6 +31,7 @@ import {
 } from "../../../api/vendor";
 import { PUSH_REASON_TEXT, ensurePushSubscription, getPushSupport } from "../../../utils/pushNotifications";
 import { notify, startRinging, stopRinging } from "../../../utils/vendorAlerts";
+import { openExternal } from "../../../utils/openExternal";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { CollectionPagination, usePaginatedItems } from "../../ui/collection-pagination";
@@ -816,11 +817,8 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     if (!dest) return toast.error("This pickup has no map location.");
     const destination = `${dest.lat},${dest.lng}`;
     const origin = vendorLoc ? `&origin=${encodeURIComponent(`${vendorLoc.lat},${vendorLoc.lng}`)}` : "";
-    window.open(
-      `https://www.google.com/maps/dir/?api=1${origin}&destination=${encodeURIComponent(destination)}&travelmode=driving`,
-      "_blank",
-      "noopener,noreferrer"
-    );
+    // Opens Google Maps on top of the app; the app itself stays where it is.
+    openExternal(`https://www.google.com/maps/dir/?api=1${origin}&destination=${encodeURIComponent(destination)}&travelmode=driving`);
   };
 
   const showJobOnMap = (job) => {
@@ -831,12 +829,18 @@ export default function PickupMap({ vendorId, available = true, active = true, s
   const startTrip = async (job) => {
     const id = getRequestId(job);
     if (!id || tripPendingId) return;
-    // Open navigation first: browsers block pop-ups opened after an await.
-    openDirections(job);
-    if (!online) return toast.error("You are offline. The customer was not told you are on the way.");
+    if (!online) {
+      openDirections(job);
+      return toast.error("You are offline. The customer was not told you are on the way.");
+    }
     setTripPendingId(id);
+    // Send the "on the way" update first and mark it keepalive, so it still reaches the server
+    // when the phone switches to Google Maps a moment later. Navigation opens right after, in the
+    // same tap, because browsers only allow opening links straight from a tap.
+    const update = markVendorOnTheWay({ vendor_id: vendorId, request_id: id }, { keepalive: true });
+    openDirections(job);
     try {
-      await markVendorOnTheWay({ vendor_id: vendorId, request_id: id });
+      await update;
       setStatusOverride((prev) => ({ ...prev, [id]: "on_the_way" }));
       toast.success("The customer has been told you are on the way");
     } catch (e) {
@@ -916,6 +920,25 @@ export default function PickupMap({ vendorId, available = true, active = true, s
     setLocationState("pending");
     setLocationAttempt((n) => n + 1);
   };
+
+  // Back from Google Maps (or any other app): refresh straight away instead of waiting for the
+  // next timer, and repaint the map, which can come back blank after the phone slept.
+  useEffect(() => {
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      loadPickups();
+      pollOffers();
+      if (mapObj.current && window.google?.maps) window.google.maps.event.trigger(mapObj.current, "resize");
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("pageshow", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, [loadPickups, pollOffers]);
 
   // --- render ----------------------------------------------------------------
   const dialogAreaLabel = dialogOffer ? areaLabels[getRequestId(dialogOffer)] : "";

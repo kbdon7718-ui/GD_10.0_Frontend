@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 
 const VENDOR = "11111111-1111-4111-8111-111111111111";
@@ -154,4 +154,43 @@ test("balances say who owes whom and no vendor id is shown", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Profile" }));
   expect(screen.queryByText(VENDOR)).toBeNull();
   expect(screen.getByText("ramesh@example.com")).toBeInTheDocument();
+});
+
+test("Start trip tells the server (kept alive) and opens Google Maps as a link, without replacing the app", async () => {
+  api.pickups = {
+    available: true,
+    active: [{ request_id: "p-1", status: "assigned", scrap_type: "Iron", estimated_quantity: 20, customer_name: "Sita", latitude: 28.6, longitude: 77.2 }],
+    history: [],
+  };
+  const opened = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+    opened.push({ href: this.href, target: this.target, rel: this.rel });
+  });
+  const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+  renderPortal();
+  fireEvent.click(await screen.findByRole("button", { name: /Active/ }, { timeout: 6000 }));
+  fireEvent.click(await screen.findByRole("button", { name: /Start trip/ }, { timeout: 6000 }));
+  await waitFor(() =>
+    expect(vendorApi.markVendorOnTheWay).toHaveBeenCalledWith({ vendor_id: VENDOR, request_id: "p-1" }, { keepalive: true })
+  );
+  expect(opened).toHaveLength(1);
+  expect(opened[0].href).toMatch(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1/);
+  expect(opened[0].href).toContain("destination=28.6%2C77.2");
+  expect(opened[0].target).toBe("_blank");
+  expect(opened[0].rel).toContain("noopener");
+  expect(openSpy).not.toHaveBeenCalled();
+  click.mockRestore();
+  openSpy.mockRestore();
+});
+
+test("coming back from another app refreshes requests and pickups straight away", async () => {
+  renderPortal();
+  await screen.findByText(/No new requests right now/, {}, { timeout: 6000 });
+  const pickupsBefore = vendorApi.getVendorPickups.mock.calls.length;
+  const offersBefore = vendorApi.getPendingVendorOffers.mock.calls.length;
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitFor(() => expect(vendorApi.getVendorPickups.mock.calls.length).toBeGreaterThan(pickupsBefore));
+  expect(vendorApi.getPendingVendorOffers.mock.calls.length).toBeGreaterThan(offersBefore);
 });

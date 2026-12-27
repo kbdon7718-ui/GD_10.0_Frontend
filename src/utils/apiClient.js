@@ -188,7 +188,7 @@ async function getAccessToken() {
  */
 export async function request(
   path,
-  { method = "GET", body, auth = true, signal, headers = {} } = {}
+  { method = "GET", body, auth = true, signal, headers = {}, keepalive = false } = {}
 ) {
   const url = buildUrl(getApiBaseUrl(), path);
 
@@ -221,6 +221,9 @@ export async function request(
     headers: finalHeaders,
     body: payload,
     signal,
+    // Lets a request finish even if the page is put to sleep right after (for example
+    // when the vendor switches to Google Maps); only set for small status updates.
+    ...(keepalive ? { keepalive: true } : {}),
   });
 
   const data = await parseBody(response);

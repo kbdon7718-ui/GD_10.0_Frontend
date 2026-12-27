@@ -348,6 +348,20 @@ export default function OrdersBoard({ vendorId, active, onTaken }) {
     return () => clearInterval(id);
   }, [active, load]);
 
+  // Back from another app (for example Google Maps): show fresh orders right away.
+  useEffect(() => {
+    if (!active) return undefined;
+    const wake = () => {
+      if (document.visibilityState !== "hidden") load();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, [active, load]);
+
   const visible = useMemo(() => applyFilters(posts || [], filters), [posts, filters]);
   const chips = useMemo(() => activeChips(filters), [filters]);
   const sortLabel = SORTS.find((s) => s.value === filters.sort)?.label.toLowerCase();

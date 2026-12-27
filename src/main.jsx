@@ -6,6 +6,11 @@ import App from "./App.jsx";
 import reportWebVitals from "./reportWebVitals";
 import { BrowserRouter } from "react-router-dom";
 import { ThemeProvider } from "./utils/themeContext";
+import { installResumeGuards } from "./utils/appResume";
+
+// Reload instead of showing a blank page when the app comes back from the
+// background with a missing code file or an empty screen.
+installResumeGuards();
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 root.render(

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   getCurrentRoleFromProfile,
   getCurrentSession,
@@ -39,6 +39,52 @@ export function normalizeRole(rawRole) {
   return "owner";
 }
 
+// The last role that was read successfully is kept on this phone. It only decides which
+// screen opens first; the server still checks every request. This lets the app open
+// straight away when the phone has no signal for a moment (for example right after
+// coming back from Google Maps) instead of showing a blank page.
+const KNOWN_ROLES = ["owner", "manager", "vendor", "admin", "applicant"];
+const ROLE_CACHE_PREFIX = "gtc:role:";
+
+export function readCachedRole(userId) {
+  try {
+    const value = userId ? localStorage.getItem(ROLE_CACHE_PREFIX + userId) : null;
+    return KNOWN_ROLES.includes(value) ? value : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+export function writeCachedRole(userId, role) {
+  try {
+    if (userId && KNOWN_ROLES.includes(role)) localStorage.setItem(ROLE_CACHE_PREFIX + userId, role);
+  } catch (_e) {}
+}
+
+function clearCachedRoles() {
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(ROLE_CACHE_PREFIX))
+      .forEach((key) => localStorage.removeItem(key));
+  } catch (_e) {}
+}
+
+/** The signed-in user's role: from the server when possible, else the remembered one, else null. */
+async function resolveRole(sess) {
+  const userId = sess?.user?.id;
+  try {
+    const fresh = await getCurrentRoleFromProfile();
+    if (fresh != null) {
+      const role = normalizeRole(fresh);
+      writeCachedRole(userId, role);
+      return role;
+    }
+  } catch (_e) {
+    // offline or the server is waking up: fall back below
+  }
+  return readCachedRole(userId);
+}
+
 /**
  * Read the current Supabase access token from the active session.
  * Returns null when there is no session/token (or on any lookup error).
@@ -75,10 +121,10 @@ export function AuthProvider({ children }) {
         if (storedOverride) setRoleOverride(storedOverride);
 
         if (sess) {
-          const r = await getCurrentRoleFromProfile();
+          const r = await resolveRole(sess);
           if (!mounted) return;
-          // Preserve null (no profile) but normalize any resolved role string.
-          setRole(r == null ? null : normalizeRole(r));
+          // null means "could not be read yet"; the screen below says so and keeps retrying.
+          setRole(r);
         } else {
           setRole(null);
         }
@@ -92,6 +138,48 @@ export function AuthProvider({ children }) {
       mounted = false;
     };
   }, []);
+
+  // A signed-in user whose role could not be read is retried in the background: with growing
+  // pauses, and straight away when the app comes back to the front or the internet returns.
+  useEffect(() => {
+    if (!session || role || devAdminBypass) return undefined;
+    let stopped = false;
+    let attempt = 0;
+    let timer = null;
+    const run = async () => {
+      const next = await resolveRole(session);
+      if (stopped) return;
+      if (next) setRole(next);
+      else schedule();
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, Math.min(30000, 2000 * 2 ** attempt));
+      attempt += 1;
+    };
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      clearTimeout(timer);
+      run();
+    };
+    schedule();
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [session, role, devAdminBypass]);
+
+  // For the "Try again" button on the recovery screen.
+  const refreshRole = useCallback(async () => {
+    if (!session) return null;
+    const next = await resolveRole(session);
+    if (next) setRole(next);
+    return next;
+  }, [session]);
 
   // Register the API_Client auth-clear handler so a 401 from GD_Backend clears
   // the local Supabase session and returns the user to Login. This mirrors the
@@ -131,6 +219,7 @@ export function AuthProvider({ children }) {
     const sess = await getCurrentSession();
     setSession(sess);
     setRole(result.role == null ? null : normalizeRole(result.role));
+    if (result.role != null) writeCachedRole(sess?.user?.id, normalizeRole(result.role));
 
     // Clear any stale override when logging in fresh
     localStorage.removeItem("scrapco_role_override");
@@ -146,6 +235,7 @@ export function AuthProvider({ children }) {
     setLoading(true);
     try {
       await logoutSupabase();
+      clearCachedRoles();
       setSession(null);
       setRole(null);
       localStorage.removeItem("scrapco_role_override");
@@ -219,6 +309,7 @@ export function AuthProvider({ children }) {
         login,
         logout,
         setRole: setRoleClient,
+        refreshRole,
         enableDevAdminBypass,
         disableDevAdminBypass,
         devAdminBypass,

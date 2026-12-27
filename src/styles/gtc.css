@@ -1,4 +1,4 @@
-﻿/* =============================================================================
+/* =============================================================================
  * GTC modern UI layer
  * -----------------------------------------------------------------------------
  * Loaded after the precompiled Tailwind build (src/index.css) from main.jsx, so
@@ -827,3 +827,17 @@ fieldset.gt-field { border: 0; margin: 0; padding: 0; min-width: 0; }
 .gt-splash__text { display: flex; flex-direction: column; gap: 0.375rem; max-width: 22rem; }
 .gt-splash__title { margin: 0; font-size: 1.25rem; font-weight: 800; }
 .gt-splash__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+
+/* ---------- Home on phones: the map fills the space left under the list ---------- */
+@media (max-width: 1023.98px) {
+  .role-layout--vendor .role-layout__content { display: flex; flex-direction: column; }
+  .role-layout--vendor .role-layout__container { flex: 1 1 auto; display: flex; flex-direction: column; }
+  .role-layout--vendor .gt-vendor { flex: 1 1 auto; }
+  .gt-vendor__home { flex: 1 1 auto; }
+  .gt-pickup { flex: 1 1 auto; }
+  .gt-pickup__grid { flex: 1 1 auto; display: flex; flex-direction: column; }
+  .gt-side { flex: none; }
+  .gt-mapcard { flex: 1 1 auto; display: flex; flex-direction: column; min-height: clamp(14rem, 34dvh, 20rem); }
+  .gt-mapcard__wrap { flex: 1 1 auto; position: relative; display: flex; flex-direction: column; min-height: 0; }
+  .gt-mapcard__wrap > .gt-map { flex: 1 1 auto; height: auto; min-height: 100%; }
+}
